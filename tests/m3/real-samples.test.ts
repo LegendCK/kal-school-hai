@@ -30,6 +30,17 @@ const SAMPLES = [
     index: 'EMPTY' as const,
     printed: ['जिलाधिकारी, लखनऊ', 'कक्षा-8 तक', 'कक्षा-9 से कक्षा-12', 'www.lucknow.nic.in'],
   },
+  {
+    file: 'new_circular2.jpg',
+    sha256: '196eccc363b00daff68f0a4f9f567a40dcc919be68bce9b0b7f4cf853e4b5954',
+    // A divisional office (Basic Education, 6th division, Lucknow) letter of 29-05-2023 (handwritten date and number)
+    // on merging primary and upper-primary schools: not a closure or timing order, not from a known issuing office,
+    // and in no index. The district BSA appears only in its copy list and must not become the issuer.
+    query: q(5, 'GOVERNMENT', '2023-05-30'),
+    index: 'EMPTY' as const,
+    issuer: null,
+    printed: ['मण्डलीय सहायक शिक्षा निदेशक', 'कक्षा-1 से 8 तक', '1705', '22.11.2018', '08.05.2020'],
+  },
 ];
 
 const present = SAMPLES.every((s) => existsSync(join(DIR, s.file)));
@@ -46,10 +57,13 @@ describe.skipIf(!present)('official circulars (owner samples, local only)', () =
       expect(out.document.meanConfidence).toBeGreaterThan(75);
       const text = out.document.pages[0]!.lines.map((l) => l.text).join('\n');
       for (const p of s.printed) expect(text).toContain(p);
-      const { result } = runEngine(out.document, s.query, s.index === 'EMPTY' ? [] : undefined);
-      // Circular 1 is the order behind Fixture A; circular 2 is in no index. Neither may be called a conflict,
+      const { x, result } = runEngine(out.document, s.query, s.index === 'EMPTY' ? [] : undefined);
+      if ('issuer' in s) expect(x.document.issuerAuthority.value).toBe(s.issuer);
+      // Circular 1 is the order behind Fixture A; circular 2 and new_circular2 are in no index. Neither may be called a conflict,
       // superseded or not applicable on the strength of OCR; MATCH is allowed for circular 1 only.
       const allowed = s.file === 'circular1.png' ? ['MATCH', 'REVIEW_REQUIRED', 'UNVERIFIED'] : ['REVIEW_REQUIRED', 'UNVERIFIED'];
+      // A handwritten date is never taken as the issue date (new_circular2: OCR read 2023 as 2022 at confidence 64).
+      if (s.file === 'new_circular2.jpg') expect(x.document.issueDate.status).toBe('ABSENT');
       expect(allowed).toContain(result.verdict);
     });
   }
