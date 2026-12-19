@@ -108,3 +108,39 @@ describe('district comes from the heading, operative text and signature, not fro
     expect(d.status).toBe('AMBIGUOUS');
   });
 });
+
+// Divisions (M3 closeout, owner decision 19 Dec 2026): a division (मण्डल) is named after its headquarters city, so
+// "षष्ठ मण्डल, लखनऊ" or "लखनऊ मण्डल" names a division of several districts, not Lucknow district. Such a mention
+// does not establish the order's district; with nothing else, the district stays unknown.
+describe('a division is not a district', () => {
+  const district = (lines: string[]) => extractRules(ocr(lines)).document.districtMentioned;
+
+  it.each([
+    ['षष्ठ मण्डल, लखनऊ', 'मण्डलीय सहायक शिक्षा निदेशक (बेसिक)'],
+    ['षष्ठ मण्डल, लखनऊ।', 'मण्डलीय सहायक शिक्षा निदेशक (बेसिक)'], // a danda ends the word (as OCR read the real letter)
+    ['लखनऊ मण्डल, लखनऊ', 'मण्डलायुक्त'],
+    ['षष्ठ मंडल लखनऊ', 'मण्डलीय सहायक शिक्षा निदेशक'],
+    ['Lucknow Division, Lucknow', 'Divisional Commissioner'],
+  ])('"%s" alone leaves the district unknown', (division, office) => {
+    expect(district([office, division, 'दिनांक 10.01.2024', body, office, division]).status).toBe('ABSENT');
+  });
+
+  it('a division office writing about Kanpur district: Kanpur (OTHER), the division\'s city does not count', () => {
+    expect(district(['मण्डलीय सहायक शिक्षा निदेशक', 'षष्ठ मण्डल, लखनऊ', 'दिनांक 10.01.2024', 'जनपद कानपुर के समस्त विद्यालयों में कक्षा 1 से 8 तक अवकाश घोषित किया जाता है।'])).toMatchObject({
+      status: 'FOUND',
+      value: 'OTHER',
+    });
+  });
+
+  it('guard: a district office with a division in passing stays Lucknow district', () => {
+    expect(district(['कार्यालय जिलाधिकारी, लखनऊ', 'दिनांक 10.01.2024', 'लखनऊ मण्डल के निर्देशों के क्रम में ' + body, 'जिलाधिकारी, लखनऊ'])).toMatchObject({ status: 'FOUND', value: 'UP-LKO', lineIds: ['p1-l01'] });
+  });
+
+  it('"जनपद लखनऊ" in the operative text is Lucknow district even from a division office', () => {
+    expect(district(['मण्डलीय सहायक शिक्षा निदेशक', 'षष्ठ मण्डल, लखनऊ', 'दिनांक 10.01.2024', 'जनपद लखनऊ के समस्त विद्यालयों में कक्षा 1 से 8 तक अवकाश घोषित किया जाता है।'])).toMatchObject({
+      status: 'FOUND',
+      value: 'UP-LKO',
+      lineIds: ['p1-l04'],
+    });
+  });
+});

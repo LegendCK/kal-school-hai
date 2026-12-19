@@ -104,7 +104,7 @@ const AUTHORITY_PHRASES = AUTHORITY_WORDS.flatMap((a) => a.words).sort((a, b) =>
 const FILLER = new RegExp(
   `^(?:[\\s,/()\\-–:;]+|\\([^)]{0,24}\\)|(?:${[...DISTRICT_SUFFIX_WORDS, ...AUTHORITY_PHRASES, 'जिला', 'district', 'एवं', 'तथा', 'व', 'and', 'the']
     .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    .join('|')})(?![a-z\\u0900-\\u097F]))`,
+    .join('|')})(?![a-z\\u0900-\\u0963\\u0966-\\u097F]))`,
 );
 
 /**
@@ -125,7 +125,7 @@ function addressedEnd(norm: string, pos: number): number {
 }
 
 const DISTRICT_NAME = new RegExp(
-  `(?<![a-z\\u0900-\\u097F])(?:${DISTRICT_SUFFIX_WORDS.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![a-z\\u0900-\\u097F])`,
+  `(?<![a-z\\u0900-\\u0963\\u0966-\\u097F])(?:${DISTRICT_SUFFIX_WORDS.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![a-z\\u0900-\\u0963\\u0966-\\u097F])`,
   'g',
 );
 
@@ -205,7 +205,7 @@ function isNamedSchoolException(text: string): boolean {
 const escRe = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** First whole-word occurrence of any of `words` (Devanagari-aware: a word inside another word does not count). */
 function wordAt(text: string, words: readonly string[]): number {
-  const m = new RegExp(`(?<![a-z0-9\\u0900-\\u097F])(?:${words.map(escRe).join('|')})(?![a-z0-9\\u0900-\\u097F])`).exec(text);
+  const m = new RegExp(`(?<![a-z0-9\\u0900-\\u0963\\u0966-\\u097F])(?:${words.map(escRe).join('|')})(?![a-z0-9\\u0900-\\u0963\\u0966-\\u097F])`).exec(text);
   return m ? m.index : -1;
 }
 
@@ -244,7 +244,7 @@ function exceptionDates(text: string): { from: Parsed<string>; to: Parsed<string
   const used = [r.from, r.to].filter((p) => p.status !== 'ABSENT');
   const d = ds[0]!;
   if (ds.length === 1 && used.length) return r;
-  if (ds.length === 1 && (/^\s*(को|on)(?![a-z\u0900-\u097F])/.test(text.slice(d.end, d.end + 6)) || /(?<![a-z])on\s*$/.test(text.slice(Math.max(0, d.start - 4), d.start)))) {
+  if (ds.length === 1 && (/^\s*(को|on)(?![a-z\u0900-\u0963\u0966-\u097F])/.test(text.slice(d.end, d.end + 6)) || /(?<![a-z])on\s*$/.test(text.slice(Math.max(0, d.start - 4), d.start)))) {
     return { from: d, to: d };
   }
   if (ds.length === 2 && used.length === 2) return r;

@@ -32,7 +32,8 @@ import { clauseApplicability, evaluateOrder, governingClauseRefs, governingWarni
 // 1.1.0 (19 Dec 2026, M3): real-order wording, issuer identification and district provenance rules in the extractor.
 // 1.2.0 (19 Dec 2026, M3): district (jurisdiction) not taken from the distribution list or addressed offices.
 // 1.3.0 (19 Dec 2026, M3): exceptions read from the upload (C12) and rule E-1 (unresolved exception => review).
-export const ENGINE_VERSION = 'engine-1.3.0';
+// 1.4.0 (19 Dec 2026, M3 closeout): "संचालित" alone is not a timing instruction; a division's city is not a district.
+export const ENGINE_VERSION = 'engine-1.4.0';
 
 export interface EngineConfig {
   /** G-2 thresholds by provider (provisional: tesseract 65, textract 85; calibrated in M3). */

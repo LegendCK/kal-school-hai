@@ -63,7 +63,12 @@ describe.skipIf(!present)('official circulars (owner samples, local only)', () =
       // superseded or not applicable on the strength of OCR; MATCH is allowed for circular 1 only.
       const allowed = s.file === 'circular1.png' ? ['MATCH', 'REVIEW_REQUIRED', 'UNVERIFIED'] : ['REVIEW_REQUIRED', 'UNVERIFIED'];
       // A handwritten date is never taken as the issue date (new_circular2: OCR read 2023 as 2022 at confidence 64).
-      if (s.file === 'new_circular2.jpg') expect(x.document.issueDate.status).toBe('ABSENT');
+      if (s.file === 'new_circular2.jpg') {
+        expect(x.document.issueDate.status).toBe('ABSENT');
+        // A division ("षष्ठ मण्डल, लखनऊ") is not Lucknow district, and running a composite school is not a timing order.
+        expect(x.document.districtMentioned.status).toBe('ABSENT');
+        expect(x.document.instructions.every((i) => i.instructionType.status !== 'FOUND')).toBe(true);
+      }
       expect(allowed).toContain(result.verdict);
     });
   }

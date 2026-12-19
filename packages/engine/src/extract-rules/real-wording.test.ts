@@ -208,3 +208,31 @@ describe('issue date and reference number stay unknown when unreadable', () => {
     expect(d.orderNumber.status).toBe('ABSENT');
   });
 });
+
+// "संचालित" (run, conduct, operate) is not by itself a timing instruction (M3 closeout, owner decision 19 Dec 2026).
+// It describes a timing change only together with a stated time; otherwise the type is not read from it.
+describe('"संचालित" needs a stated time to be a timing instruction', () => {
+  it('running a composite school for classes 1 to 8 is not a timing instruction', () => {
+    const r = parseInstructionType('संविलियन कर एक कक्षा-1 से 8 तक संविलियन(कंपोजिट) विद्यालय संचालित करने', false);
+    expect(r.status).toBe('ABSENT');
+  });
+
+  it('end to end: a letter about running schools gives no readable instruction, so no definite verdict', () => {
+    const d = x(['कार्यालय जिलाधिकारी, लखनऊ', 'दिनांक 10.01.2024', 'आदेश', 'एक ही परिसर में कक्षा 1 से 8 तक कंपोजिट विद्यालय एक इकाई के रूप में संचालित किये जायेंगे।']);
+    expect(d.instructions).toHaveLength(1);
+    expect(d.instructions[0]!.instructionType.status).toBe('ABSENT');
+  });
+
+  it('"ऑनलाइन संचालित" is the online instruction, not also a timing one', () => {
+    expect(parseInstructionType('कक्षा 9 से 12 तक की कक्षाएं ऑनलाइन संचालित होंगी', false)).toMatchObject({ status: 'FOUND', value: 'ONLINE_PERMITTED' });
+  });
+
+  it('guard: with a stated time, "संचालित" wording is a timing instruction', () => {
+    expect(parseInstructionType('कक्षाएं प्रातः 9:30 बजे के बाद ही संचालित की जाएंगी', true)).toMatchObject({ status: 'FOUND', value: 'REVISED_TIMING' });
+    expect(parseInstructionType('प्रातः 10:00 बजे से अपराह्न 2:00 बजे तक संचालित होंगी', true).value).toBe('REVISED_TIMING');
+  });
+
+  it('guard: other timing words still count without a clock time', () => {
+    expect(parseInstructionType('विद्यालयों का समय परिवर्तित किया जाता है', false).value).toBe('REVISED_TIMING');
+  });
+});

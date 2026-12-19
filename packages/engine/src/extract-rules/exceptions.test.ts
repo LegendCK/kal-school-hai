@@ -62,6 +62,10 @@ describe('exceptions are extracted, with evidence, and are never instructions', 
     expect(d.exceptions).toMatchObject([{ kind: 'CATEGORY_UNCHANGED', scope: { schoolCategories: { value: ['GOVERNMENT'] } } }]);
   });
 
+  it('guard: a danda right after the keyword ("… यथावत।") still gives the exception', () => {
+    expect(x([...head, 'परिषदीय विद्यालयों में शीतकालीन अवकाश यथावत।']).exceptions).toMatchObject([{ kind: 'CATEGORY_UNCHANGED' }]);
+  });
+
   it('"… पर लागू नहीं होगा" is NOT_COVERED', () => {
     const d = x([...head, 'यह आदेश सहायता प्राप्त विद्यालयों पर लागू नहीं होगा।']);
     expect(d.exceptions).toMatchObject([{ kind: 'NOT_COVERED', scope: { schoolCategories: { value: ['AIDED'] } } }]);

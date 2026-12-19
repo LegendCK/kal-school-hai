@@ -48,6 +48,8 @@ export const AUTHORITY_WORDS: { words: string[]; authority: 'DM_LUCKNOW' | 'BSA_
 ];
 
 export const LUCKNOW_WORDS = ['लखनऊ', 'lucknow'];
+/** A division (मण्डल) is named after its headquarters city: "षष्ठ मण्डल, लखनऊ", "लखनऊ मण्डल", "Lucknow Division". */
+export const DIVISION_WORDS = ['मण्डल', 'मंडल', 'division', 'mandal'];
 export const OTHER_DISTRICT_WORDS = [
   'kanpur', 'कानपुर', 'lakhimpur', 'लखीमपुर', 'barabanki', 'बाराबंकी', 'unnao', 'उन्नाव', 'sitapur', 'सीतापुर',
   'raebareli', 'rae bareli', 'रायबरेली', 'hardoi', 'हरदोई', 'prayagraj', 'प्रयागराज', 'varanasi', 'वाराणसी',
@@ -62,7 +64,9 @@ export const DISTRICT_SUFFIX_WORDS = [...LUCKNOW_WORDS, ...OTHER_DISTRICT_WORDS,
 export const INSTRUCTION_KEYWORDS: { type: 'CLOSED' | 'REVISED_TIMING' | 'ONLINE_PERMITTED'; words: string[] }[] = [
   { type: 'ONLINE_PERMITTED', words: ['ऑनलाइन', 'online'] },
   { type: 'CLOSED', words: ['अवकाश', 'बंद', 'closed', 'holiday', 'shut'] },
-  { type: 'REVISED_TIMING', words: ['समय', 'timing', 'time', 'के बाद', 'संचालित', 'begin', 'start', 'commence'] },
+  // "संचालित" (run, conduct) is not listed: it describes a timing change only with a stated time, which adds the type
+  // anyway ("विद्यालय संचालित करने" is about running a school, not its hours).
+  { type: 'REVISED_TIMING', words: ['समय', 'timing', 'time', 'के बाद', 'begin', 'start', 'commence'] },
 ];
 
 /** Time-operator phrases (N-9). English phrases precede the time; Hindi postpositions follow it. Longest first. */

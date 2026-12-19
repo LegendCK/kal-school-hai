@@ -164,6 +164,12 @@ Details: [docs/M3_REVIEW_FOLLOWUPS.md](docs/M3_REVIEW_FOLLOWUPS.md).
     - a false REVISED_TIMING instruction for classes 1–8 (keyword `संचालित`);
     - "षष्ठ मण्डल, लखनऊ" (a division) read as district Lucknow.
   - The local real-sample test now covers it, asserting no issuer, no issue date and no definite verdict.
+- **M3 closeout (owner decision, `engine-1.4.0`):**
+  - `संचालित` is no longer a timing keyword by itself. A stated time still makes the sentence a timing instruction, and "ऑनलाइन संचालित" is now the online instruction rather than AMBIGUOUS.
+  - A city named as a division's headquarters ("षष्ठ मण्डल, लखनऊ", "लखनऊ मण्डल", "Lucknow Division") does not establish the district.
+  - Word boundaries in the new rules no longer treat the danda `।` as a letter. "षष्ठ मण्डल, लखनऊ।" failed this way on the real letter before the fix.
+  - Tests first: 9 new cases failed before (5 division, 1 division with district, 3 `संचालित`); the guards passed before and after. Real-sample test: `new_circular2.jpg` now has district `ABSENT` and no readable instruction type.
+  - `tests/m3/assets/*.jpg|*.jpeg` are git-ignored. The owner's original `new_circular2.jpg` there is kept, untouched; the identical calibration copy (same SHA-256) stays in `scripts/bench-ocr/samples/real/`.
 - **Review provenance:** the `OCR_EXTRACTED` / `USER_ENTERED` / `SOURCE_VERIFIED` distinction is kept as a requirement. All extracted data, exceptions included, is OCR-extracted, and no user-entry path exists yet.
 - **Still proposals, not implemented:** the human-review workflow (M3_REVIEW_FOLLOWUPS §2) and the calibration plan (≥ 30 documents, held-out set, zero false definite verdicts).
 
@@ -184,9 +190,7 @@ Engine coverage (stmts/branch/funcs/lines): 99.26 / 96.4 / 100 / 100   (M1 recor
   - Only three wordings are recognised: a one-school permission; a category with `यथावत`/`remain unchanged`; a category with `लागू नहीं`/`shall not apply`. circular2's council-school vacation sentence is not recognised.
   - Curated `ClauseException`s are not matched with upload exceptions (R-7 stays informational).
   - A `दिनांक`-labelled date inside an exception sentence still counts as an issue-date candidate, which can make the issue date AMBIGUOUS (review).
-- `संचालित` counts as a REVISED_TIMING keyword (M1 lexicon), so a sentence about running a school for classes 1–8 can become a timing instruction (seen on `new_circular2.jpg`; the verdict was still review). Not changed without owner approval.
-- A division ("षष्ठ मण्डल, लखनऊ") is read as its headquarters district; division-level jurisdiction is not modelled.
-- `tests/m3/assets/new_circular2.jpg` (the owner's original placement) is untracked but **not** git-ignored. It was not staged or committed; move or delete it so it cannot be committed by accident.
+- Division-level jurisdiction is not modelled: a division's city is ignored, so a division-wide letter has an unknown (`ABSENT`) district.
 - Dates written without separators (`13012024`) are not parsed; spelled-out Hindi numbers (`तेरह`) are not parsed.
 - An addressee other than the three known office titles is not recognised as addressed, so a district in it still counts (at worst `AMBIGUOUS`, review).
 - "Classes I to VIII" in a sans-serif font is read as "Classes | to VIII"; not corrected (evidence is never rewritten).

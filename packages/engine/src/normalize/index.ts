@@ -11,6 +11,7 @@ import {
   HINDI_MONTHS,
   HI_OPERATOR_AFTER_TIME,
   INSTRUCTION_KEYWORDS,
+  DIVISION_WORDS,
   LUCKNOW_WORDS,
   MORNING_WORDS,
   NEGATION_AFTER,
@@ -394,8 +395,23 @@ export function maskWebAddresses(text: string): string {
 }
 
 /** District named in the order's own text (web addresses and e-mails excluded). Span = the whole matched word. */
+const DIVISION_CITY = (() => {
+  const e = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const city = [...LUCKNOW_WORDS, ...OTHER_DISTRICT_WORDS].map(e).join('|');
+  const div = DIVISION_WORDS.map(e).join('|');
+  const B = '(?![a-z\\u0900-\\u0963\\u0966-\\u097F])';
+  const A = '(?<![a-z\\u0900-\\u0963\\u0966-\\u097F])';
+  // The city after a division word ("मण्डल, लखनऊ") or before one ("लखनऊ मण्डल"); group 1 is the city.
+  return new RegExp(`(?<=${A}(?:${div})${B}[\\s,]*)(${city})${B}|${A}(${city})(?=[\\s,]*(?:${div})${B})`, 'g');
+})();
+
+/** Masks a city named as a division's headquarters: a division covers several districts (same length kept). */
+export function maskDivisions(text: string): string {
+  return text.replace(DIVISION_CITY, (m) => ' '.repeat(m.length));
+}
+
 export function parseDistrict(text: string): Parsed<'UP-LKO' | 'OTHER'> {
-  const t = maskWebAddresses(text);
+  const t = maskDivisions(maskWebAddresses(text));
   /** Earliest mention of any of the words, with its length. */
   const earliest = (words: string[]) => {
     let best: { i: number; len: number } | null = null;
