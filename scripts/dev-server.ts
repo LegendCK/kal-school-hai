@@ -1,7 +1,8 @@
 // Local dev server (M4): the full public API on in-memory adapters, loaded from corpus/orders, with Tesseract.js
 // (eng+hin, local and free) reading uploaded pages. No AWS client is ever constructed and no paid OCR provider can be
 // selected. Uploads go to a local endpoint that stands in for the S3 presigned POST. Binds to 127.0.0.1 only.
-// Usage: npm run dev:server [-- --port 8787]
+// Usage: npm run dev:server [-- --port 8787] [-- --upload-origin http://127.0.0.1:5173]
+// With the web app: `npm run dev:server:web` (uploads go through the Vite dev server, same origin).
 import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
@@ -61,7 +62,14 @@ export async function startDevServer(opts: {
   reader?: PageImageReader & { close?(): Promise<void> };
   log?: Logger;
   flags?: StaticFlags;
+  /**
+   * Origin the upload URLs point at (default: this server). The web app's dev server passes its own origin so the
+   * browser uploads same-origin and Vite forwards `/local-uploads` here. Local addresses only.
+   */
+  uploadOrigin?: string;
 }): Promise<DevApp> {
+  // Checked before anything starts, so a bad value never leaves a server running.
+  const uploadOrigin = opts.uploadOrigin === undefined ? undefined : localOrigin(opts.uploadOrigin);
   // Memory adapters and the free local OCR provider, whatever the environment says.
   const config = loadConfig({ ...(opts.env ?? process.env), ADAPTERS: 'memory', OCR_PROVIDER: 'tesseract', OCR_PROVIDER_FALLBACK: 'none' });
   const orders = await loadCorpus(opts.root, config.STAGE, new Date().toISOString());
@@ -85,7 +93,8 @@ export async function startDevServer(opts: {
   await new Promise<void>((resolve) => server.listen(opts.port, '127.0.0.1', resolve));
   const port = (server.address() as { port: number }).port;
   const flags = opts.flags ?? new StaticFlags({ pause: (opts.env ?? process.env).KSH_PAUSE === '1' });
-  const app = await createLocalApp({ config, orders, reader, localUploadBase: `http://127.0.0.1:${port}/local-uploads`, flags, log: opts.log ?? stdoutLog });
+  const origin = uploadOrigin ?? `http://127.0.0.1:${port}`;
+  const app = await createLocalApp({ config, orders, reader, localUploadBase: `${origin}/local-uploads`, flags, log: opts.log ?? stdoutLog });
   local = app;
   return {
     server,
@@ -101,10 +110,23 @@ export async function startDevServer(opts: {
   };
 }
 
+/** An http origin on this machine (127.0.0.1 or localhost), without a trailing slash; anything else is refused. */
+export function localOrigin(value: string): string {
+  const u = new URL(value);
+  if (u.protocol !== 'http:' || (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') || u.pathname !== '/' || u.search || u.hash) {
+    throw new Error(`upload origin must be a local http origin, got ${value}`);
+  }
+  return u.origin;
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const portArg = process.argv.indexOf('--port');
-  const port = portArg > 0 ? Number(process.argv[portArg + 1]) : 8787;
-  const app = await startDevServer({ root: join(import.meta.dirname, '..'), port });
+  const arg = (name: string) => {
+    const i = process.argv.indexOf(name);
+    return i > 0 ? process.argv[i + 1] : undefined;
+  };
+  const port = Number(arg('--port') ?? 8787);
+  const uploadOrigin = arg('--upload-origin');
+  const app = await startDevServer({ root: join(import.meta.dirname, '..'), port, ...(uploadOrigin ? { uploadOrigin } : {}) });
   const n = (await app.orders.listByDistrict('UP-LKO')).length;
   console.log(`dev server on http://127.0.0.1:${port} (memory adapters, Tesseract.js OCR, ${n} corpus orders loaded)`);
   const stop = () => void app.close().then(() => process.exit(0));

@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest';
 import config, { DEFAULT_API_TARGET, apiTarget } from '../../apps/web/vite.config.js';
 
 describe('web dev proxy', () => {
-  it('proxies /v1 to the local dev server by default', () => {
+  it('proxies /v1 and the local upload stand-in to the local dev server by default', () => {
     expect(DEFAULT_API_TARGET).toBe('http://127.0.0.1:8787');
     expect(apiTarget({})).toBe(DEFAULT_API_TARGET);
     const proxy = (config as { server?: { proxy?: Record<string, { target: string }> } }).server?.proxy;
-    expect(Object.keys(proxy ?? {})).toEqual(['/v1']);
-    expect(proxy?.['/v1']?.target).toMatch(/^http:\/\/(127\.0\.0\.1|localhost):\d+$/);
+    expect(Object.keys(proxy ?? {})).toEqual(['/v1', '/local-uploads']);
+    for (const p of Object.values(proxy ?? {})) expect(p.target).toMatch(/^http:\/\/(127\.0\.0\.1|localhost):\d+$/);
   });
   it('accepts another local port', () => {
     expect(apiTarget({ KSH_API_TARGET: 'http://localhost:9999' })).toBe('http://localhost:9999');

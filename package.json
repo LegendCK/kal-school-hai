@@ -14,9 +14,11 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
     "dev:web": "npm run dev -w @ksh/web",
     "build:web": "npm run build -w @ksh/web",
+    "check:web-bundle": "node scripts/check-web-bundle.mjs",
     "lint": "eslint .",
     "corpus:validate": "tsx scripts/corpus-validate.ts",
-    "dev:server": "tsx scripts/dev-server.ts"
+    "dev:server": "tsx scripts/dev-server.ts",
+    "dev:server:web": "tsx scripts/dev-server.ts --upload-origin http://127.0.0.1:5173"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

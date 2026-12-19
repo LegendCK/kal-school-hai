@@ -1,17 +1,7 @@
-// Response shapes the web client reads (docs/openapi/openapi.yaml components). Built from the shared zod primitives so
+// Verification response shapes (docs/openapi/openapi.yaml components), loaded only with the pages that use them. Built from the shared zod primitives so
 // enum and pattern changes flow through; objects are not strict, so additive server fields never break the client.
 import { z } from 'zod';
-import { ERROR_CODES, Failure, ProcessingStatus, Query, UploadId, VerificationId, VerificationResult } from '@ksh/shared';
-
-export const ApiErrorBody = z.object({
-  error: z.object({
-    code: z.enum(ERROR_CODES),
-    message: z.string(),
-    requestId: z.string(),
-    details: z.array(z.object({ path: z.string(), issue: z.string() })).optional(),
-  }),
-});
-export type ApiErrorBody = z.infer<typeof ApiErrorBody>;
+import { Failure, ProcessingStatus, Query, UploadId, VerificationId, VerificationResult } from '@ksh/shared';
 
 export const UploadTicket = z.object({
   uploadId: UploadId,
@@ -20,7 +10,13 @@ export const UploadTicket = z.object({
   method: z.enum(['POST', 'PUT']).optional(),
   expiresAt: z.string(),
   maxBytes: z.number().int(),
-  renders: z.array(z.object({ page: z.number().int().min(1), url: z.string(), fields: z.record(z.string(), z.string()) }).loose()).optional(),
+  renders: z
+    .array(
+      z
+        .object({ page: z.number().int().min(1), url: z.string(), fields: z.record(z.string(), z.string()), method: z.enum(['POST', 'PUT']).optional(), maxBytes: z.number().int().optional() })
+        .loose(),
+    )
+    .optional(),
 });
 export type UploadTicket = z.infer<typeof UploadTicket>;
 
@@ -49,13 +45,3 @@ export const Verification = z.object({
   expiresAt: z.string(),
 });
 export type Verification = z.infer<typeof Verification>;
-
-export const IndexStatus = z.object({
-  districtCode: z.string(),
-  indexedAt: z.string().nullable(),
-  orderCount: z.number().int(),
-  verdictEligibleCount: z.number().int(),
-  isStale: z.boolean(),
-  notice: z.string().optional(),
-});
-export type IndexStatus = z.infer<typeof IndexStatus>;

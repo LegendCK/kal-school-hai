@@ -40,7 +40,7 @@ Compatibility of `jsdom` 31.3.0 and `msw` 3.0.12 with Vitest 5.1.2 was **not** c
 | Component | React components and pages (`msw`) | every push | No | every journey state |
 | Infra | `template.yaml` assertions via `cfn-lint` and a YAML-parsing test (§8) | every push | No | cost guards and IAM present |
 | Integration (real AWS, `dev`) | same repository contract suite against DynamoDB/S3, a sample image through `ProcessFn` | manual / on demand | Yes (free-tier-sized) | smoke |
-| e2e | Playwright against the local dev server with `fixture` OCR | every push (Chromium) | No | journeys J-1..J-10 |
+| e2e | Playwright against the local dev server with `fixture` OCR | every push (Google Chrome, channel `chrome`) | No | journeys J-1..J-10 |
 | Optional paid-provider checks | Textract/Bedrock adapters on one sample each | **only if enabled by a human** | Yes (paid) | never in CI |
 
 ## 4. Environments for tests
@@ -224,7 +224,9 @@ A Vitest suite scans **all locale strings** (`en`, `hi`) and **all strings the e
 
 The Hindi equivalents are maintained in `tests/lint/forbidden.hi.json` after native-speaker review. The lint also fails if `UNVERIFIED` copy lacks the statement that absence from the index does not prove anything.
 
-## 10. End-to-end journeys (Playwright, Chromium, local dev server, `fixture` OCR)
+## 10. End-to-end journeys (Playwright, Google Chrome, local dev server, `fixture` OCR)
+
+**Browser (owner decision, 20 Dec 2026):** Playwright 1.66.1 (pinned) drives the **installed Google Chrome** through `channel: 'chrome'`; no Playwright browser build is downloaded. M5 slice 8 verifies that Playwright launches the local Chrome. CI availability is checked separately: if CI has no Google Chrome, the limitation is reported with the smallest reproducible fallback, and the browser is never switched, nor Chromium downloaded, without a documented and justified change.
 
 Journey IDs are those of [FRONTEND_SPECIFICATION.md](FRONTEND_SPECIFICATION.md) §2 (J-1..J-10). J-6 needs an eligible *synthetic* pair, so e2e runs with `KSH_TEST_CORPUS=1`, which adds `tests/synthetic/` orders to the in-memory index. The `corpus:publish` script refuses synthetic records for `prod`.
 

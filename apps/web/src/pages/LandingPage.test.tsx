@@ -67,7 +67,7 @@ describe('landing page (J-1)', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(en.app.promise);
     expect(section(en.landing.neverTitle)).toBeTruthy();
     await userEvent.setup().click(within(screen.getByRole('main')).getByRole('link', { name: en.shell.checkCircular }));
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(en.page.check);
+    expect((await screen.findByRole('heading', { level: 1, name: en.page.check })).textContent).toBe(en.page.check);
   });
 
   it('uses no forbidden wording (and never "live") in any badge state', async () => {

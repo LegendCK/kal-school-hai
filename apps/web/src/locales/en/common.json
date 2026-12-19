@@ -140,7 +140,8 @@
     "order": "Saved order",
     "about": "How it works",
     "privacy": "Privacy and disclaimer",
-    "comingSoon": "This page is not built yet."
+    "comingSoon": "This page is not built yet.",
+    "loading": "Loading…"
   },
   "notFound": {
     "title": "Page not found",
@@ -179,5 +180,73 @@
     "exampleTitle": "What a result looks like",
     "exampleLabel": "Example, not a real order",
     "exampleNote": "This card only shows the layout of a result. It is not about any real circular."
+  },
+  "check": {
+    "intro": "Upload a photo or a one-page PDF of the circular, then tell us about your child's class.",
+    "documentTitle": "1. Document",
+    "takePhoto": "Take a photo",
+    "chooseFile": "Choose a file",
+    "dropHint": "Or drop a JPEG, PNG or PDF here.",
+    "fileRules": "JPEG, PNG or a one-page PDF, up to 8 MB.",
+    "selected": "Selected: {{name}} ({{size}})",
+    "removeFile": "Remove file",
+    "previewAlt": "Your uploaded circular, page 1",
+    "previewUnavailable": "Preview unavailable",
+    "preparing": "Preparing your file…",
+    "fileErrors": {
+      "required": "Please choose a file.",
+      "empty": "This file is empty.",
+      "tooLarge": "The file is larger than 8 MB. Please choose a smaller file.",
+      "type": "This file type is not supported. Please choose a JPEG, PNG or PDF.",
+      "tooManyPages": "This PDF has {{count}} pages. Please upload only the page with the order.",
+      "pdfUnreadable": "We could not open this PDF. Please try a photo of the page instead.",
+      "renderLimits": "This PDF page could not be turned into a clear enough image. Please try a photo of the page instead."
+    },
+    "childTitle": "2. About your child",
+    "childNote": "For matching only. We do not ask for a name or a school.",
+    "classLabel": "Class",
+    "classPrePrimary": "Pre-primary / Nursery",
+    "classN": "Class {{n}}",
+    "schoolTypeLabel": "School type",
+    "schoolType": {
+      "GOVERNMENT": {
+        "label": "Government / Council",
+        "help": "Government schools and council (parishadiya / basic) schools."
+      },
+      "AIDED": {
+        "label": "Aided",
+        "help": "Privately managed schools that receive government aid."
+      },
+      "PRIVATE_RECOGNISED": {
+        "label": "Private recognised",
+        "help": "Private schools recognised by a board."
+      },
+      "NOT_SURE": {
+        "label": "Not sure",
+        "help": "We will tell you if the answer depends on the school type."
+      }
+    },
+    "dateTitle": "3. Date",
+    "dateLabel": "Which school day do you want to check?",
+    "dateHelp": "Up to 30 days before or after today (India time).",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "formErrors": {
+      "class": "Please choose a class.",
+      "schoolType": "Please choose a school type.",
+      "date": "Please choose a date.",
+      "dateRange": "Please choose a date within 30 days of today."
+    },
+    "submit": "Check this circular",
+    "progress": {
+      "preparing": "Preparing your file",
+      "requesting": "Getting ready to upload",
+      "uploading": "Uploading",
+      "creating": "Starting the check"
+    },
+    "uploadPercent": "{{percent}}% uploaded",
+    "retryAfter": "Please try again in about {{minutes}} minutes.",
+    "uploadFailed": "The upload did not finish. Please check your connection and try again.",
+    "tryAgain": "Try again"
   }
 }

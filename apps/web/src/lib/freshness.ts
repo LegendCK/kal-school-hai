@@ -2,7 +2,7 @@
 // Contract: `isStale` is true "when older than 24 hours or empty"; `indexedAt` is null when the index is empty.
 // The badge must never report freshness it cannot show: anything unexpected falls to `stale`, `empty` or `error`,
 // never to `current`.
-import type { IndexStatus } from '../api/schemas.js';
+import type { IndexStatus } from '../api/schemas-core.js';
 
 /** The contract's staleness window (OpenAPI IndexStatus.isStale: "older than 24 hours"). */
 export const STALE_AFTER_MS = 24 * 3_600_000;

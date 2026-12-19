@@ -2,7 +2,14 @@
 // Every response the client reads is validated with zod; failures surface as one typed ApiError with a locale key.
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { ApiError, createApiClient, type FetchLike } from '../../apps/web/src/api/client.js';
+import { ApiError, createApiClient as createCore, type FetchLike } from '../../apps/web/src/api/client.js';
+import { verificationApi } from '../../apps/web/src/api/verifications.js';
+
+/** Core client plus the verification endpoints, as the check and result pages use them. */
+const createApiClient = (o: Parameters<typeof createCore>[0]) => {
+  const core = createCore(o);
+  return { ...core, ...verificationApi(core) };
+};
 import { PNG, setup, sha } from '../m4/helpers.js';
 
 type Local = Awaited<ReturnType<typeof setup>>;
@@ -75,7 +82,7 @@ describe('web API client against the local backend', () => {
   it('carries Retry-After on a rate-limited request', async () => {
     const local = await setup({ rate: 'documented' });
     const api = createApiClient({ fetch: fetchFor(local) });
-    const body = { original: { contentType: 'image/png', sizeBytes: PNG.byteLength, sha256: sha(PNG) } };
+    const body = { original: { contentType: 'image/png' as const, sizeBytes: PNG.byteLength, sha256: sha(PNG) } };
     for (let i = 0; i < 10; i++) await api.requestUpload(body);
     const err = (await api.requestUpload(body).catch((e: unknown) => e)) as ApiError;
     expect(err).toMatchObject({ kind: 'http', status: 429, code: 'RATE_LIMITED', messageKey: 'error.RATE_LIMITED' });
@@ -85,7 +92,7 @@ describe('web API client against the local backend', () => {
   it('a validation error keeps its code and request id', async () => {
     const local = await setup();
     const api = createApiClient({ fetch: fetchFor(local) });
-    const err = await api.requestUpload({ original: { contentType: 'text/plain', sizeBytes: 1, sha256: 'x' } }).catch((e: unknown) => e);
+    const err = await api.requestUpload({ original: { contentType: 'text/plain', sizeBytes: 1, sha256: 'x' } } as never).catch((e: unknown) => e);
     expect(err).toMatchObject({ kind: 'http', status: 400, code: 'VALIDATION_ERROR' });
     expect((err as ApiError).requestId).toBeTruthy();
   });

@@ -1,8 +1,8 @@
 // API client (FRONTEND_SPECIFICATION 5, "apiFetch"): same-origin `/v1` base, every response validated with zod, and
 // every failure turned into one typed ApiError whose `messageKey` points at localized copy (locales/en/common.json).
-import { z } from 'zod';
-import type { CreateVerificationRequest } from '@ksh/shared';
-import { ApiErrorBody, IndexStatus, UploadTicket, Verification, VerificationAccepted, VerificationStatus } from './schemas.js';
+// The verification endpoints live in verifications.ts so that their schemas load with the pages that use them.
+import type { z } from 'zod';
+import { ApiErrorBody, IndexStatus } from './schemas-core.js';
 
 export type ApiErrorKind = 'http' | 'network' | 'bad-response';
 
@@ -68,15 +68,11 @@ export function createApiClient(opts: ApiClientOptions = {}) {
     return parsed.data;
   }
 
-  const enc = encodeURIComponent;
   return {
     apiFetch,
-    indexStatus: (districtCode = 'UP-LKO') => apiFetch(`/districts/${enc(districtCode)}/index-status`, IndexStatus),
-    requestUpload: (body: unknown) => apiFetch('/uploads', UploadTicket, { method: 'POST', body: JSON.stringify(body) }),
-    createVerification: (body: CreateVerificationRequest) => apiFetch('/verifications', VerificationAccepted, { method: 'POST', body: JSON.stringify(body) }),
-    verificationStatus: (id: string) => apiFetch(`/verifications/${enc(id)}/status`, VerificationStatus),
-    verification: (id: string) => apiFetch(`/verifications/${enc(id)}`, Verification),
-    deleteVerification: (id: string) => apiFetch(`/verifications/${enc(id)}`, z.undefined(), { method: 'DELETE' }),
+    /** The fetch this client uses; upload transports reuse it so tests can stub one function. */
+    fetch: doFetch,
+    indexStatus: (districtCode = 'UP-LKO') => apiFetch(`/districts/${encodeURIComponent(districtCode)}/index-status`, IndexStatus),
   };
 }
 
