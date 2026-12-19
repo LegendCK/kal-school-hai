@@ -171,8 +171,8 @@ Structured `ExtractedDocument` inputs are built by helper functions from the fix
 |---|---|---|
 | K-01 | Every enum in `openapi.yaml` equals the matching zod enum in `@ksh/shared` (verdicts, reason codes, warnings, instruction types, categories, `TimeConstraint.op`, `OcrProvider`) | script with `yaml`, runs in Vitest |
 | K-02 | Every reason code and warning in BACKEND §6.9 exists in OpenAPI and in both locale files | Vitest |
-| K-03 | Each of the 20 operations has a handler test per documented status code | Vitest, handler harness |
-| K-04 | Sample responses in `API_SPECIFICATION.md` validate against their schemas | Ajv 2020-12 |
+| K-03 | Each **built** operation has a handler test per documented status code, with the body validated against its documented schema. The operations and statuses are read from `openapi.yaml`, so an undocumented case or an untested documented status fails. M4 scope (P0): endpoints 1–15 and the two assisted-review endpoints, 17 operations. Admin 16–20 are P1 and deferred (API_SPECIFICATION 2): listed as `todo`, never counted as covered, and added to the matrix when built | Vitest, `tests/contract/k03-status-matrix.test.ts` |
+| K-04 | Sample responses in `API_SPECIFICATION.md` validate against their schemas. Each sample is marked `<!-- K-04: <operationId> <status> -->`; an unmarked sample or an invalid one fails. HTTP samples' request bodies and the request examples in `openapi.yaml` are checked too | Ajv 8 (`ajv/dist/2020`), `tests/contract/k04-examples.test.ts` |
 | K-05 | Every `$ref` resolves and the OpenAPI document validates (CI step, `openapi-spec-validator` or equivalent) | CI script |
 | K-06 | `DATABASE_SCHEMA.md` item shapes ↔ zod `OfficialOrder`, `VerificationResult`, `OcrDocument` (field-name snapshot) | Vitest |
 | K-07 | Every i18n key used in components exists in `en` and `hi` | Vitest |
@@ -268,7 +268,7 @@ Accessibility: `@axe-core/playwright` on every page and result state; **zero ser
 | M1 | Shared + engine unit and property tests; **all of §5.2 and §5.3**; §5.4 P-01..P-08; K-01, K-06; CS-01, CS-02 |
 | M2 | **M2-local (no AWS):** template assertions CS-04, CS-05; `sam validate --lint`, `cfn-lint --regions ap-south-1`, `sam build`; no region literal in the template; P-09; corpus publish idempotent = a second publish with unchanged inputs **plans zero writes** (mocked client). **M2-live (owner-run):** AWS-02, AWS-03, AWS-12 on `dev`; P-10 on `dev` (fixtures read back with identical `contentHash`) |
 | M3 | Provider factory and OCR adapters (mocked); local `TesseractProvider` run (`eng+hin`, bundled data, no network); extractor and grounding suites; real-image calibration report; CS-03, CS-07, CS-09 |
-| M4 | Handler tests for all P0 endpoints and error codes (including `/ready` and `index-status`); K-03, K-04; CS-06, CS-08, CS-10; SEC-03, SEC-04, SEC-07, SEC-08. **When deployed (owner-run):** INFRA PRE-09 Tesseract Lambda smoke; AWS-04..AWS-11 |
+| M4 | Handler tests for all P0 endpoints and error codes (including `/ready` and `index-status`); K-03 (P0 operations; admin 16–20 are P1, deferred), K-04; CS-06, CS-08, CS-10; SEC-03, SEC-04, SEC-07, SEC-08. **When deployed (owner-run):** INFRA PRE-09 Tesseract Lambda smoke; AWS-04..AWS-11 |
 | M5 | Component tests; e2e J-1..J-5 and J-7. **When deployed (owner-run):** AWS-01 |
 | M6 | e2e J-6, J-8, J-9, J-10; EN ⇄ HI run; axe gate; forbidden-claims lint (English and Hindi) |
 | M7 | Full e2e J-1..J-10 plus cross-cutting runs; SEC-01..SEC-10; `dev` integration smoke; budget and alarm verification |
