@@ -1,9 +1,10 @@
-// Header, footer, skip link and <main id="main"> (FRONTEND 2, 5, 9). The language toggle (Hindi) and the
-// IndexStatusBadge are added with their slices (M6 and the landing slice); the header leaves room for both.
+// Header (with the IndexStatusBadge), footer, skip link and <main id="main"> (FRONTEND 2, 5, 9). The language
+// toggle arrives with Hindi in M6.
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, useLocation } from 'react-router';
 import { DisclaimerBar } from './DisclaimerBar.js';
+import { IndexStatusBadge } from './IndexStatusBadge.js';
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   `inline-flex min-h-11 items-center rounded-lg px-3 text-primary underline-offset-4 hover:underline ${isActive ? 'font-semibold underline' : ''}`;
@@ -30,6 +31,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               <li><NavLink to="/about" end className={navClass}>{t('shell.howItWorks')}</NavLink></li>
             </ul>
           </nav>
+          <div className="w-full">
+            <IndexStatusBadge />
+          </div>
         </div>
       </header>
       <DisclaimerBar variant={onResult ? 'compact' : 'full'} />

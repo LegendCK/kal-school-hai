@@ -2,8 +2,8 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router';
-import { AppProviders, AppRoutes, ROUTES } from './App.js';
+import { AppProviders, ROUTES } from './App.js';
+import { renderApp } from './test-utils.js';
 import { RouteErrorBoundary } from './components/RouteErrorBoundary.js';
 import { createI18n } from './i18n.js';
 import en from './locales/en/common.json';
@@ -11,15 +11,7 @@ import { FORBIDDEN } from '../../../tests/lint/forbidden.js';
 
 afterEach(cleanup);
 
-function renderAt(path: string) {
-  return render(
-    <AppProviders i18n={createI18n()}>
-      <MemoryRouter initialEntries={[path]}>
-        <AppRoutes />
-      </MemoryRouter>
-    </AppProviders>,
-  );
-}
+const renderAt = (path: string) => renderApp(path);
 
 /** A concrete URL for each route pattern. */
 const SAMPLE: Record<string, string> = {
@@ -118,11 +110,11 @@ describe('routes (FRONTEND 2)', () => {
     await user.click(within(screen.getByRole('navigation', { name: en.shell.primaryNav })).getByRole('link', { name: en.shell.howItWorks }));
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(en.page.about);
     await user.click(screen.getByRole('link', { name: en.shell.homeLink }));
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(en.page.home);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(en.app.promise);
   });
 
   it('no rendered page contains a forbidden phrase or the word "live"', () => {
-    for (const path of [...ROUTES.map(([p]) => urlFor(p)), '/nope']) {
+    for (const path of ['/', ...ROUTES.map(([p]) => urlFor(p)), '/nope']) {
       const { container, unmount } = renderAt(path);
       const text = container.textContent ?? '';
       for (const re of [...FORBIDDEN, /\blive\b/i]) expect(text, `${path}: ${re}`).not.toMatch(re);

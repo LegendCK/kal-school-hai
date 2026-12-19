@@ -13,7 +13,7 @@ function files(dir: string): string[] {
   return (existsSync(dir) ? readdirSync(dir) : []).flatMap((f) => {
     const p = join(dir, f);
     if (statSync(p).isDirectory()) return f === 'node_modules' ? [] : files(p);
-    return /\.(ts|tsx|json)$/.test(f) && !/\.test\.ts$/.test(f) ? [p] : [];
+    return /\.(ts|tsx|json)$/.test(f) && !/\.test\.tsx?$/.test(f) ? [p] : [];
   });
 }
 

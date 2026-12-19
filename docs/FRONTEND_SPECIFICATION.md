@@ -60,7 +60,7 @@ Header: logo (text mark "कल स्कूल है?" / "Kal School Hai?"), l
 ## 4. Page specifications
 
 ### 4.1 Landing `/`
-Content: promise line; primary button; "How it works" in 3 cards; "What this tool will never do" (4 bullets); IndexStatusBadge; sample result card (**clearly labelled "Example, not a real order"**). States: loading index status (skeleton badge); error (badge hidden, no blocking).
+Content: promise line; primary button; "How it works" in 3 cards; "What this tool will never do" (4 bullets); IndexStatusBadge; sample result card (**clearly labelled "Example, not a real order"**). States: loading index status (skeleton badge); error (the badge says "We could not check when saved orders were last updated", never a date; the page is not blocked). The badge is in the header, so the landing page shows it without a second copy. (M5 slice 3: the earlier "badge hidden on error" was changed so that a failed check is never mistaken for a fresh index.)
 
 ### 4.2 Check `/check`
 Layout (mobile): stacked cards: **1 Document**, **2 About your child** ("for matching only; we do not ask for name or school"), **3 Date**, sticky bottom bar with the submit button.
@@ -103,7 +103,7 @@ All components are function components with TypeScript props; no class component
 |---|---|---|---|---|---|---|
 | `AppShell` | Header, footer, language toggle, skip link, `<main id="main">` | `children` | none | `onLanguageChange` | — | Header collapses to logo + toggle at < 640 px |
 | `LanguageToggle` | Switch en/hi | none | i18n language | `change` | — | Segmented 44 px targets |
-| `IndexStatusBadge` | "Saved orders last updated …" with stale styling | `districtCode` | query | — | Skeleton; hides on error | Wraps under logo on mobile |
+| `IndexStatusBadge` | "Saved orders last updated …" with stale styling. States (OpenAPI `IndexStatus`): current; stale (`isStale`, or `indexedAt` over 24 h old by the client clock); empty (`orderCount = 0` or `indexedAt = null`); error (request failed or invalid response). Only *current* is unstyled; the others use the amber caution style | `districtCode` | query | — | Skeleton; on error says freshness is unknown | Wraps under logo on mobile |
 | `DisclaimerBar` | Persistent not-official, not-live statement | `variant: 'compact'\|'full'` | none | — | — | Compact on result pages |
 | `FileDropzone` | Choose/drop/camera, client checks | `value`, `onChange`, `maxBytes`, `maxPages` | drag-over, error | `onChange(file\|null)`, `onError` | Error text with `role="alert"` | Two stacked buttons on mobile; dropzone on ≥ 768 px |
 | `DocumentPreview` | Image or PDF first-page preview, zoom, page switcher | `file` or `url`, `highlights?: Highlight[]` | zoom, page | `onPageChange` | Skeleton; "Preview unavailable" fallback | Full width; pinch-zoom container |

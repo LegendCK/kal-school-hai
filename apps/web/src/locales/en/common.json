@@ -151,5 +151,33 @@
     "title": "Something went wrong",
     "body": "This page could not be shown. Please reload or go back to the home page.",
     "home": "Go to the home page"
+  },
+  "index": {
+    "loading": "Checking when saved orders were last updated…",
+    "current": "Saved orders last updated {{when}} IST",
+    "stale": "Saved orders last updated {{when}} IST. That is more than 24 hours ago, so newer orders may be missing.",
+    "empty": "No saved orders for this district yet, so a check cannot find a match.",
+    "error": "We could not check when saved orders were last updated. Saved copies can be out of date."
+  },
+  "landing": {
+    "howTitle": "How it works",
+    "step1Title": "Upload",
+    "step1Body": "Take a photo of the circular or choose a file. One page is enough.",
+    "step2Title": "We compare with saved official orders",
+    "step2Body": "We read the circular and compare it with copies of official orders that we have saved.",
+    "step3Title": "See what applies and why",
+    "step3Body": "You see the result, the official order it was compared with and the reasons.",
+    "neverTitle": "What this tool will never do",
+    "never1Title": "Decide whether there is school.",
+    "never1Body": "This result does not determine the school's operating status.",
+    "never2Title": "Treat \"not found\" as a verdict on the circular.",
+    "never2Body": "Not found in our saved orders does not mean the circular is false.",
+    "never3Title": "Claim to be up to date.",
+    "never3Body": "Saved copies can be out of date. Notices issued by your school itself are not covered.",
+    "never4Title": "Ask who you are.",
+    "never4Body": "We never ask for your name, phone number or your school's name.",
+    "exampleTitle": "What a result looks like",
+    "exampleLabel": "Example, not a real order",
+    "exampleNote": "This card only shows the layout of a result. It is not about any real circular."
   }
 }
