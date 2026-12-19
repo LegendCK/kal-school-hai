@@ -14,17 +14,13 @@ import type { OcrDocument, OcrLine } from '@ksh/shared';
 import { lineId } from '@ksh/shared';
 import { readImageHeader } from '../../document/image-header.js';
 import type { OcrInput, OcrProvider } from '../ports.js';
+import { TESSERACT_LANGS, type TesseractLang } from './langs.js';
+
+export { TESSERACT_LANG_CODES, TESSERACT_LANGS, parseTesseractLangs, type TesseractLang } from './langs.js';
 
 export const TESSERACT_VERSION = '7.0.0';
 /** LSTM-only integer models (smaller and faster); the same files the bundled packages ship. */
 const MODEL_DIR = '4.0.0_best_int';
-/**
- * Both Hindi and English data, English first. Tesseract treats the first language as primary, and with Hindi primary
- * the Latin digits that notices use for dates, times and classes are misread (01.01.2023 -> 0.07.2023, कक्षा 12 ->
- * कक्षा 2). English first reads them correctly and was as good or better on the Hindi text too (M3 synthetic benchmark,
- * IMPLEMENTATION_STATUS M3). Same data either way; to be confirmed on real notices in calibration (M3-7).
- */
-export const TESSERACT_LANGS = ['eng', 'hin'] as const;
 
 export interface PageReading {
   page: number;
@@ -39,7 +35,7 @@ type TWorker = Awaited<ReturnType<TesseractModule['createWorker']>>;
 const require = createRequire(import.meta.url);
 
 /** Absolute path of a bundled traineddata file (exported for the no-download test). */
-export function traineddataPath(lang: (typeof TESSERACT_LANGS)[number]): string {
+export function traineddataPath(lang: TesseractLang): string {
   return join(dirname(require.resolve(`@tesseract.js-data/${lang}/package.json`)), MODEL_DIR, `${lang}.traineddata.gz`);
 }
 
@@ -60,6 +56,8 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
 }
 
 export interface TesseractReaderOptions {
+  /** Language order, primary first. Default TESSERACT_LANGS. */
+  langs?: readonly TesseractLang[];
   /** Worker start-up, including loading the language data. */
   startTimeoutMs?: number;
   /** One page. A stuck worker is closed so the next page starts a fresh one. */
@@ -69,7 +67,13 @@ export interface TesseractReaderOptions {
 export class TesseractReader {
   private readonly startTimeoutMs: number;
   private readonly pageTimeoutMs: number;
+  readonly langs: readonly TesseractLang[];
+  /** Engine and language order, recorded as the OcrDocument's providerVersion. */
+  readonly label: string;
   constructor(opts: TesseractReaderOptions = {}) {
+    this.langs = opts.langs ?? TESSERACT_LANGS;
+    if (!this.langs.length || new Set(this.langs).size !== this.langs.length) throw new Error('Invalid Tesseract language list');
+    this.label = `tesseract.js ${TESSERACT_VERSION} (${this.langs.join('+')})`;
     this.startTimeoutMs = opts.startTimeoutMs ?? 60_000;
     this.pageTimeoutMs = opts.pageTimeoutMs ?? 60_000;
   }
@@ -82,9 +86,9 @@ export class TesseractReader {
       const { createWorker, OEM } = (await import('tesseract.js')) as TesseractModule;
       const dir = await mkdtemp(join(tmpdir(), 'ksh-tessdata-'));
       this.langDir = dir;
-      await Promise.all(TESSERACT_LANGS.map((l) => copyFile(traineddataPath(l), join(dir, `${l}.traineddata.gz`))));
+      await Promise.all(this.langs.map((l) => copyFile(traineddataPath(l), join(dir, `${l}.traineddata.gz`))));
       // A plain local path (not a URL) makes tesseract.js read the files from disk; cacheMethod 'none' writes no cache.
-      return createWorker([...TESSERACT_LANGS], OEM.LSTM_ONLY, { langPath: dir, cacheMethod: 'none', gzip: true, logger: () => {}, errorHandler: () => {} });
+      return createWorker([...this.langs], OEM.LSTM_ONLY, { langPath: dir, cacheMethod: 'none', gzip: true, logger: () => {}, errorHandler: () => {} });
     })());
   }
 
@@ -167,7 +171,7 @@ export class TesseractProvider implements OcrProvider {
     return {
       schemaVersion: '1',
       provider: 'tesseract',
-      providerVersion: `tesseract.js ${TESSERACT_VERSION} (${TESSERACT_LANGS.join('+')})`,
+      providerVersion: this.reader.label,
       createdAt: this.now().toISOString(),
       meanConfidence: meanLineConfidence(p.lines),
       pages: [{ page: 1, widthPx: p.widthPx, heightPx: p.heightPx, lines: p.lines }],

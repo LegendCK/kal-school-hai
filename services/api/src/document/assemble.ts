@@ -22,6 +22,8 @@ import {
   type PageImage,
 } from '@ksh/shared';
 import { TESSERACT_LANGS, TESSERACT_VERSION, meanLineConfidence, type PageReading } from '../adapters/ocr/tesseract.js';
+
+const DEFAULT_OCR_LABEL = `tesseract.js ${TESSERACT_VERSION} (${TESSERACT_LANGS.join('+')})`;
 import { readImageHeader } from './image-header.js';
 import { PdfReadError, type PdfText } from './pdf-text.js';
 
@@ -30,6 +32,8 @@ export const PDFJS_VERSION = '6.5.438';
 /** Anything that can read one page image (TesseractReader in production, a stub in tests). */
 export interface PageImageReader {
   readPage(page: number, image: Uint8Array): Promise<PageReading>;
+  /** Engine and language order for providerVersion (TesseractReader.label). */
+  readonly label?: string;
 }
 
 export interface RenderedPage {
@@ -84,22 +88,22 @@ function pageImage(page: number, bytes: Uint8Array): PageImage | null {
 }
 
 /** Provider id and version string for a set of pages (C3). */
-export function providerFor(pages: readonly AssembledPage[]): Pick<OcrDocument, 'provider' | 'providerVersion'> {
+export function providerFor(pages: readonly AssembledPage[], ocrLabel = DEFAULT_OCR_LABEL): Pick<OcrDocument, 'provider' | 'providerVersion'> {
   const anyOcr = pages.some((p) => p.source === 'OCR');
   const anyText = pages.some((p) => p.source === 'TEXT_LAYER');
   const parts: string[] = [];
   if (anyText) parts.push(`pdfjs-dist ${PDFJS_VERSION}`);
-  if (anyOcr) parts.push(`tesseract.js ${TESSERACT_VERSION} (${TESSERACT_LANGS.join('+')})`);
+  if (anyOcr) parts.push(ocrLabel);
   return { provider: anyOcr ? 'tesseract' : 'pdf-text', providerVersion: parts.join(' + ') };
 }
 
 /** Pure assembly (C2, C3). Validates the result against the shared OcrDocument schema. */
-export function assembleOcrDocument(pages: readonly AssembledPage[], now: Date): OcrDocument {
+export function assembleOcrDocument(pages: readonly AssembledPage[], now: Date, ocrLabel?: string): OcrDocument {
   const sorted = [...pages].sort((a, b) => a.page - b.page);
   const ocrLines = sorted.filter((p) => p.source === 'OCR').flatMap((p) => p.lines);
   return OcrDocument.parse({
     schemaVersion: '1',
-    ...providerFor(sorted),
+    ...providerFor(sorted, ocrLabel),
     createdAt: now.toISOString(),
     meanConfidence: meanLineConfidence(ocrLines),
     pages: sorted.map((p) => ({
@@ -136,7 +140,7 @@ export async function readDocument(input: DocumentInput, deps: ReadDeps): Promis
     if (v.length) return reject(v, 'The image is outside the limits');
     const page = await ocrPage(deps.reader, 1, input.bytes);
     if (typeof page === 'string') return { kind: 'coverage-gap', reasonCode: 'REVIEW_UNREADABLE_DOCUMENT', missing: [{ page: 1, why: page }] };
-    return { kind: 'ok', document: assembleOcrDocument([page], deps.now()), ocrPages: [1], textPages: [] };
+    return { kind: 'ok', document: assembleOcrDocument([page], deps.now(), deps.reader.label), ocrPages: [1], textPages: [] };
   }
 
   // ---- PDF ----
@@ -196,7 +200,7 @@ export async function readDocument(input: DocumentInput, deps: ReadDeps): Promis
   if (missing.length) return { kind: 'coverage-gap', reasonCode: 'REVIEW_UNREADABLE_DOCUMENT', missing };
   return {
     kind: 'ok',
-    document: assembleOcrDocument(pages, deps.now()),
+    document: assembleOcrDocument(pages, deps.now(), deps.reader.label),
     ocrPages: pages.filter((p) => p.source === 'OCR').map((p) => p.page),
     textPages: pages.filter((p) => p.source === 'TEXT_LAYER').map((p) => p.page),
   };

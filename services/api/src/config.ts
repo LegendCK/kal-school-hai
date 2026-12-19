@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { OcrProviderId } from '@ksh/shared';
+import { parseTesseractLangs } from './adapters/ocr/langs.js';
 
 const flag = z
   .enum(['true', 'false'])
@@ -39,7 +40,11 @@ export const Env = z
     OCR_FIELD_MIN_TESSERACT: num(60),
     OCR_MEAN_MIN: num(85),
     OCR_FIELD_MIN: num(80),
-    TESSERACT_LANGS: z.string().default('hin+eng'),
+    // Language order, primary first (owner decision 19 Dec 2026: eng+hin; see adapters/ocr/tesseract.ts).
+    TESSERACT_LANGS: z
+      .string()
+      .default('eng+hin')
+      .refine((v) => parseTesseractLangs(v) !== null, { message: 'TESSERACT_LANGS must be bundled languages joined by "+", e.g. eng+hin' }),
     MAX_UPLOAD_BYTES: num(8388608),
     DAILY_VERIFICATION_CAP: num(300),
     IP_HASH_SECRET_PARAM: z.string().optional(),
