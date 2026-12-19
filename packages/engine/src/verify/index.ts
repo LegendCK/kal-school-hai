@@ -12,6 +12,8 @@ import {
   type EvidenceItem,
   type ExceptionNote,
   type ExtractedDocument,
+  type ClauseException,
+  type ExtractedException,
   type ExtractedField,
   type ExtractedInstruction,
   type FieldDiff,
@@ -28,7 +30,12 @@ import {
 } from '@ksh/shared';
 import { clauseApplicability, evaluateOrder, governingClauseRefs, governingWarnings, sortOrders, type ClauseRef, type Shadow } from './governing.js';
 
-export const ENGINE_VERSION = 'engine-1.0.0';
+// 1.1.0 (19 Dec 2026, M3): real-order wording, issuer identification and district provenance rules in the extractor.
+// 1.2.0 (19 Dec 2026, M3): district (jurisdiction) not taken from the distribution list or addressed offices.
+// 1.3.0 (19 Dec 2026, M3): exceptions read from the upload (C12) and rule E-1 (unresolved exception => review).
+// 1.4.0 (19 Dec 2026, M3 closeout): "संचालित" alone is not a timing instruction; a division's city is not a district.
+// 1.5.0 (19 Dec 2026, M4): rule E-2, exceptions recorded on the matched official clauses.
+export const ENGINE_VERSION = 'engine-1.5.0';
 
 export interface EngineConfig {
   /** G-2 thresholds by provider (provisional: tesseract 65, textract 85; calibrated in M3). */
@@ -328,12 +335,36 @@ function decide(input: VerifyInput, cfg: EngineConfig, q: Query, run: Run, order
       run.rule('R-1', 'FAIL', `The saved order does not cover ${q.schoolCategory} schools for this class`);
       run.ev('RULE', { ruleId: 'R-1' }, null, 'rule.R-1');
       return { verdict: 'NOT_APPLICABLE', reasonCodes: ['NOT_APPLICABLE_SCHOOL_CATEGORY'], ...base };
-    case 'GOVERNING':
+    case 'GOVERNING': {
+      // E-1: an exception the upload states may cover the parent's school, class or date. It never turns the match
+      // into another definite verdict; if the order's own words do not settle it, a person has to look.
+      const read = x.exceptions ?? [];
+      const open = read.filter((e) => !exceptionExcludes(e, q, cfg.ocrFieldMin[ocr.provider]));
+      if (open.length) {
+        for (const e of open) {
+          for (const lineId of e.lineIds) run.ev('OCR_LINE', { page: e.page, lineId }, null, 'evidence.ocrLine');
+          run.ev('UPLOAD_FIELD', { field: 'exceptions', exceptionId: e.exceptionId, kind: e.kind }, e.text, 'evidence.upload.exceptions');
+        }
+        return review('E-1', 'REVIEW_EXCEPTION_UNRESOLVED', `The upload states ${open.length} exception(s) that may cover this selection: ${open.map((e) => e.exceptionId).join(', ')}`, base);
+      }
+      run.rule('E-1', read.length ? 'PASS' : 'SKIP', read.length ? `${read.length} exception(s) in the upload do not cover this selection` : 'No exception read from the upload');
+      // E-2: exceptions recorded by curators on the matched clauses. Curated, so their mapped categories may settle
+      // them; a named school or an unknown school type cannot be settled and needs a person.
+      const curated = out.clauses.flatMap((c) => (c.exceptions ?? []).map((e) => ({ c, e })));
+      const openCurated = curated.filter(({ e }) => !curatedExceptionExcludes(e, q));
+      if (openCurated.length) {
+        for (const { c, e } of openCurated) {
+          run.ev('OFFICIAL_ORDER_FIELD', { orderId: anchor.orderId, clauseId: c.clauseId, field: 'exceptions', exceptionId: e.exceptionId }, e.text, 'evidence.official.exceptions');
+        }
+        return review('E-2', 'REVIEW_EXCEPTION_UNRESOLVED', `The saved order records ${openCurated.length} exception(s) that may cover this selection: ${openCurated.map(({ e }) => e.exceptionId).join(', ')}`, base);
+      }
+      run.rule('E-2', curated.length ? 'PASS' : 'SKIP', curated.length ? `${curated.length} recorded exception(s) exclude this school type` : 'No exception recorded on the matched clauses');
       run.rule('R-2', 'PASS', `In force on ${q.targetDate}`);
       run.rule('R-3', 'PASS', 'Not replaced by any recorded relation');
       run.rule('R-5', 'PASS', 'Matches a saved order in force for the selection');
       run.ev('RULE', { ruleId: 'R-5' }, null, 'rule.R-5');
       return { verdict: 'MATCH', reasonCodes: ['MATCH_EXACT'], matchedClauses: out.clauses, ...base };
+    }
     case 'SUPERSEDED':
       return superseded(run, out.shadow, out.governing, out.clauses, base);
     case 'NOT_IN_FORCE':
@@ -342,6 +373,33 @@ function decide(input: VerifyInput, cfg: EngineConfig, q: Query, run: Run, order
       run.ev('RULE', { ruleId: 'R-5' }, null, 'rule.R-5');
       return { verdict: 'UNVERIFIED', reasonCodes: ['UNVERIFIED_ORDER_NOT_IN_FORCE_FOR_DATE'], ...base };
   }
+}
+
+/**
+ * E-1: true only when the exception's own words, read with enough confidence, leave the parent's selection out: its
+ * dates exclude the target date, its classes exclude the class, or (closed wording, a category exception) its
+ * categories exclude the school type. A named school can never be excluded by category: the parent's school is unknown.
+ */
+function exceptionExcludes(e: ExtractedException, q: Query, fieldMin: number | undefined): boolean {
+  const usable = <T>(f: ExtractedField<T>): f is ExtractedField<T> & { value: T } =>
+    f.status === 'FOUND' && f.value !== null && (fieldMin === undefined || f.ocrConfidence === null || f.ocrConfidence >= fieldMin);
+  const { effectiveFrom: from, effectiveTo: to } = e.conditions;
+  if (usable(from) && q.targetDate < from.value) return true;
+  if (usable(to) && q.targetDate > to.value) return true;
+  const cr = e.scope.classRange;
+  if (usable(cr) && (q.classLevel < cr.value.lo || q.classLevel > cr.value.hi)) return true;
+  const cats = e.scope.schoolCategories;
+  if (e.kind !== 'NAMED_SCHOOL_PERMISSION' && !e.openEndedScope && usable(cats) && q.schoolCategory !== 'NOT_SURE') {
+    const list = cats.value as string[];
+    if (!list.includes('ALL') && !list.includes(q.schoolCategory)) return true;
+  }
+  return false;
+}
+
+/** E-2: a curated exception is settled only when its mapped categories are known and exclude the selected school type. */
+function curatedExceptionExcludes(e: ClauseException, q: Query): boolean {
+  const cats = e.mappedCategories as string[];
+  return cats.length > 0 && !cats.includes('ALL') && q.schoolCategory !== 'NOT_SURE' && !cats.includes(q.schoolCategory);
 }
 
 function superseded(run: Run, shadow: Shadow, governing: Shadow, clauses: Clause[], base: Partial<Outcome>): Outcome {
@@ -542,7 +600,7 @@ function assemble(input: VerifyInput, cfg: EngineConfig, q: Query, run: Run, out
   for (const g of governing) noteFrom(g.order);
   if (notes.length) {
     run.warnings.add('W_SCHOOL_CATEGORY_EXCEPTION_NOTED');
-    run.rule('R-7', 'INFO', `${notes.length} exception note(s) stated in the order; they do not change the result`);
+    run.rule('R-7', 'INFO', `${notes.length} exception note(s) stated in the order (E-2 decides whether one needs review)`);
   }
 
   const anchorClause = out.anchor ? (out.matchedClauses?.[0] ?? out.anchor.clauses.find((c) => clauseApplicability(c, q) !== 'NOT_CLASS') ?? out.anchor.clauses[0]) : undefined;

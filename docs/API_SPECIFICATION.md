@@ -23,10 +23,12 @@
 
 | Scope | Limit | Mechanism | On breach |
 |---|---|---|---|
-| `POST /v1/uploads` | 10 / hour / client | `ops` counter `RL#<ipHash>#<hour>` | 429 `RATE_LIMITED` + `Retry-After` |
-| `POST /v1/verifications` | 10 / hour / client | same | 429 |
+| `POST /v1/uploads` | 10 / hour / client | `ops` counter per route: `RL#<ipHash>#uploads#<hour>` | 429 `RATE_LIMITED` + `Retry-After` |
+| `POST /v1/verifications` | 10 / hour / client | same, its own counter (`…#verifications#…`) | 429 |
+| `POST /v1/verifications/{id}/corrections` | 10 / hour / client | same, its own counter (`…#corrections#…`) | 429 |
 | Any public route | 20 req/s steady, burst 40 (stage default); read routes 10 req/s each | API Gateway route throttling | 429 (gateway) |
-| Daily global verifications | `DAILY_VERIFICATION_CAP` (default 300) | `ops` counter `CAP#<yyyymmdd>` | 503 `DAILY_CAPACITY_REACHED` |
+| Daily global verifications | `DAILY_VERIFICATION_CAP` (default 300) | `ops` counter `CAP#<yyyymmdd>`, counting **created verifications** (IST date). An upload ticket only checks it, so the 301st verification of the day and any later upload are refused | 503 `DAILY_CAPACITY_REACHED` |
+| Kill switch | runtime flag `pause=true` (INFRASTRUCTURE 11.3) | flags source (SSM when deployed; in-process locally) | 503 `SERVICE_PAUSED` on uploads, verifications and corrections; every read, and delete, keeps working; jobs already queued finish |
 | Admin | 5 req/s | gateway throttling | 429 |
 
 The cap is a **cost control**, not an access policy: it protects Lambda time and, if enabled, Textract/Bedrock spend ([COST_AND_SECURITY.md](COST_AND_SECURITY.md) §3).
@@ -50,6 +52,8 @@ The cap is a **cost control**, not an access policy: it protects Lambda time and
 | 13 | `GET /v1/orders/{orderId}/history` | Revisions | none | 4.3 |
 | 14 | `GET /v1/orders/{orderId}/superseding` | Successors | none | 4.4 |
 | 15 | `GET /v1/orders/{orderId}/sources/{sourceId}/file` | Saved original (presigned) | none | 4.5 |
+| 15a | `POST /v1/verifications/{id}/corrections` | Type an unreadable critical field (assisted review, M4) | none (capability id) | 3.9 |
+| 15b | `GET /v1/verifications/{id}/review` | OCR / typed / saved-order values and history (M4) | none (capability id) | 3.9 |
 | 16 | `POST /v1/admin/orders` | Add order | IAM | 5.1 |
 | 17 | `PATCH /v1/admin/orders/{orderId}` | Update (new revision) | IAM | 5.2 |
 | 18 | `POST /v1/admin/orders/{orderId}/sources` | Add source | IAM | 5.3 |
@@ -62,14 +66,33 @@ MVP (P0) implements #1–#10 and #11–#12, #15. P1: #13–#14 and admin #16–#
 
 ### 3.1 System
 
-**`GET /v1/health`** → `200 {"status":"ok","engineVersion":"engine-1.0.0","deployment":{"region":"ap-south-1","runtime":"AWS_Lambda_nodejs26.x","adapters":"aws","stage":"prod","requestId":"…"}}`. No dependency calls. `deployment` is read from Lambda environment variables and proves the code runs on Lambda in the configured region.
-**`GET /v1/ready`** → `200 {"status":"ready","checks":{"orders":true,"verifications":true,"dataBucket":true,"index":true},"deployment":{…}}`, or `503` with `status: "degraded"` and the failing check `false`. Performs one `GetItem` per table and an S3 `HeadBucket`.
+Every JSON sample marked `K-04` below is validated against its OpenAPI response schema by `tests/contract/k04-examples.test.ts` (TESTING_STRATEGY 6); an unmarked or invalid sample fails the build.
+
+**`GET /v1/health`** → `200`. No dependency calls. `deployment` is read from Lambda environment variables and proves the code runs on Lambda in the configured region (on the local dev server: `region: null`, `adapters: "memory"`).
+
+<!-- K-04: getHealth 200 -->
+```json
+{ "status": "ok", "engineVersion": "engine-1.5.0",
+  "deployment": { "region": "ap-south-1", "runtime": "AWS_Lambda_nodejs26.x", "adapters": "aws", "stage": "prod",
+                  "requestId": "8f0d6c1e-2b7a-4c55-9e1f-3a6b2d4c8e90" } }
+```
+
+**`GET /v1/ready`** → `200`, or `503` with `status: "degraded"` and the failing check `false`. Performs one `GetItem` per table and an S3 `HeadBucket`.
+
+<!-- K-04: getReady 200 -->
+```json
+{ "status": "ready", "checks": { "orders": true, "verifications": true, "dataBucket": true, "index": true },
+  "deployment": { "region": "ap-south-1", "runtime": "AWS_Lambda_nodejs26.x", "adapters": "aws", "stage": "prod",
+                  "requestId": "1c2b3a4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d" } }
+```
+
 **`GET /v1/districts/UP-LKO/index-status`** → `200`:
 
+<!-- K-04: getIndexStatus 200 -->
 ```json
 { "districtCode": "UP-LKO", "indexedAt": "2026-12-19T10:00:00Z", "orderCount": 3,
   "verdictEligibleCount": 2, "isStale": false,
-  "notice": "Results compare your document with saved copies of official orders. This is not real-time government verification." }
+  "notice": "Results compare your notice with saved copies of official orders. Saved copies can be out of date; check the index status before relying on a result." }
 ```
 Errors: `404 NOT_FOUND` for an unsupported district code.
 
@@ -79,21 +102,22 @@ Errors: `404 NOT_FOUND` for an unsupported district code.
 |---|---|
 | Purpose | Get a one-time presigned **POST** so the browser uploads directly to S3 |
 | Headers | `Content-Type: application/json` |
-| Body | `{ "contentType": "image/jpeg" \| "image/png" \| "application/pdf", "sizeBytes": 1…8388608, "sha256": "<64 hex>" }` |
+| Body | M4 (C5): `{ "original": { "contentType": "image/jpeg" \| "image/png" \| "application/pdf", "sizeBytes": 1…8388608, "sha256": "<64 hex>", "pageCount"?: int }, "renders": [{ "page", "sizeBytes", "sha256" }] }`, renders only for a PDF, each page once. The M1 form `{ "contentType", "sizeBytes", "sha256" }` is still accepted (no renders) |
 | Validation | `contentType` in the allow-list; `sizeBytes ≤ 8 MiB`; `sha256` 64 lowercase hex. The server never trusts the file name (not accepted) |
-| Success | `201 {uploadId, url, fields, expiresAt (10 min), maxBytes}` |
+| Success | `201 {uploadId, url, fields, method, expiresAt (10 min), maxBytes, renders: [{page, url, fields, method, maxBytes}]}` |
 | Errors | 400 `VALIDATION_ERROR`; 413 `FILE_TOO_LARGE`; 429 `RATE_LIMITED`; 503 `DAILY_CAPACITY_REACHED` |
 
-Presigned policy conditions: bucket, key `uploads/<uploadId>`, `Content-Type` exact, `content-length-range [1, sizeBytes]`, `x-amz-server-side-encryption: AES256`, expiry 10 min. The client then POSTs `multipart/form-data` to `url` with `fields` first and `file` last; S3 replies `204`.
+Presigned policy conditions: bucket, key `uploads/<uploadId>/original` (renders: `uploads/<uploadId>/p<N>.png`), `Content-Type` exact, `content-length-range [1, sizeBytes]`, `x-amz-server-side-encryption: AES256`, expiry 10 min. The client then POSTs `multipart/form-data` to `url` with `fields` first and `file` last; S3 replies `204`.
 
+<!-- K-04: requestUpload 201 -->
 ```http
 POST /v1/uploads
-{"contentType":"image/jpeg","sizeBytes":482113,"sha256":"3b2c0f9d…"}
+{"contentType":"image/jpeg","sizeBytes":482113,"sha256":"3b2c0f9d6a1e4c5b8f7a6d5e4c3b2a190f8e7d6c5b4a39281706f5e4d3c2b1a0"}
 
 201 Created
 {"uploadId":"upl_Q3h7mA2xT9kLpVwB4nR8cE","url":"https://ksh-prod-data.s3.ap-south-1.amazonaws.com/",
- "fields":{"key":"uploads/upl_Q3h7mA2xT9kLpVwB4nR8cE","Content-Type":"image/jpeg","x-amz-algorithm":"…","policy":"…","x-amz-signature":"…"},
- "expiresAt":"2026-12-19T10:10:00Z","maxBytes":482113}
+ "fields":{"key":"uploads/upl_Q3h7mA2xT9kLpVwB4nR8cE/original","Content-Type":"image/jpeg","x-amz-algorithm":"AWS4-HMAC-SHA256","policy":"(base64 policy)","x-amz-signature":"(signature)"},
+ "method":"POST","expiresAt":"2026-12-19T10:10:00Z","maxBytes":482113,"renders":[]}
 ```
 
 ### 3.3 `POST /v1/verifications`
@@ -102,10 +126,11 @@ POST /v1/uploads
 |---|---|
 | Purpose | Create the verification and start the worker |
 | Body | `{ uploadId, clientRequestId (uuid), uiLanguage?: "en"\|"hi", query: { districtCode: "UP-LKO", classLevel: 0–12, schoolCategory: GOVERNMENT\|AIDED\|PRIVATE_RECOGNISED\|NOT_SURE, targetDate: DateOnly } }` |
-| Validation | Upload ticket exists, unused and not expired; S3 object exists; size equals declared size; first bytes match type (`FF D8 FF`, `89 50 4E 47 0D 0A 1A 0A`, `%PDF-`); `targetDate` within −30…+30 days of today IST; unknown keys rejected |
+| Validation | Upload ticket exists, unused (an upload starts one verification; a repeat with the same `clientRequestId` returns that one, any other request gets 404) and not expired; S3 object exists; size equals declared size; first bytes match type (`FF D8 FF`, `89 50 4E 47 0D 0A 1A 0A`, `%PDF-`); `targetDate` within −30…+30 days of today IST; unknown keys rejected |
 | Success | `202 {verificationId, status: "QUEUED", statusUrl}`; `200` with the same body when `clientRequestId` was already used (idempotent) |
 | Errors | 400 `VALIDATION_ERROR`; 404 `NOT_FOUND` (upload ticket/object missing); 415 `UNSUPPORTED_FILE` (magic bytes mismatch); 429; 503 |
 
+<!-- K-04: createVerification 202 -->
 ```http
 POST /v1/verifications
 {"uploadId":"upl_Q3h7mA2xT9kLpVwB4nR8cE","clientRequestId":"6f1c1b0e-8d3a-4f6e-9a55-3d3a0c2f7b11","uiLanguage":"hi",
@@ -125,6 +150,7 @@ Returns the `Verification` resource: query echo, `document` summary, `extraction
 
 Example (**SYNTHETIC** result for a document whose class range was altered):
 
+<!-- K-04: getVerification 200 -->
 ```json
 {
   "verificationId": "ver_k9TqE2mZ7xWcB1nVdA4rHs",
@@ -163,6 +189,19 @@ Example (**SYNTHETIC** result for a document whose class range was altered):
 ### 3.8 `GET /v1/verifications/{id}/evidence`
 
 `200 {verificationId, evidence: EvidenceItem[], trace: RuleTrace[], officialSources: [...]}`. `409 NOT_READY` unless `COMPLETE`. The `evidence[]` and `trace[]` equal what is stored in `result` (same objects), exposed separately so the UI can lazy-load them.
+
+### 3.9 Assisted review (M4): `POST /v1/verifications/{id}/corrections`, `GET /v1/verifications/{id}/review`
+
+| Item | Value |
+|---|---|
+| Purpose | Let a person type `issueDate` or `orderNumber` that the document shows but OCR could not read |
+| Body | `{"field": "issueDate" \| "orderNumber", "value": "…", "enteredBy": string \| null, "note": string \| null}`; unknown keys refused; `issueDate` as `YYYY-MM-DD` |
+| Success | `201` with the review view: per field the `OCR_EXTRACTED`, `USER_ENTERED` and `SOURCE_VERIFIED` values, the correction history, the OCR-only `result` and the `assistedResult` |
+| Errors | 400 `VALIDATION_ERROR`; 404; 409 `NOT_READY` until `COMPLETE` with an extraction (an unreadable document has none); 429; 503 `SERVICE_PAUSED` |
+
+Rules H-0..H-2 (BACKEND 6.11): an entry contradicting a readable value is not used (`REVIEW_USER_ENTRY_CONFLICT`); a used entry only selects the saved order to compare against (`W_USER_ENTERED_VALUE_USED`); a definite assisted result needs the document's own instruction to agree with that order, otherwise `REVIEW_USER_ENTRY_UNCONFIRMED`. `result` never changes.
+
+**Local upload target (dev server only).** With in-memory adapters the ticket's `url` (and each render's) is `PUT http://127.0.0.1:<port>/local-uploads/<uploadId>/{original|p<N>.png}` with the raw bytes; it accepts at most the declared size and answers `204`. It does not exist when deployed.
 
 ## 4. Official-order APIs
 
@@ -225,7 +264,7 @@ Resets a non-expired verification to `QUEUED`, invokes `process`, reuses cached 
 | 415 | `UNSUPPORTED_FILE` |
 | 429 | `RATE_LIMITED` |
 | 500 | `INTERNAL` (generic) |
-| 503 | `DAILY_CAPACITY_REACHED`, degraded readiness |
+| 503 | `DAILY_CAPACITY_REACHED`, `SERVICE_PAUSED` (`pause` flag), degraded readiness |
 
 ## 7. Contract-to-model consistency
 
@@ -284,6 +323,7 @@ tags:
   - name: System
   - name: Uploads
   - name: Verifications
+  - name: Review
   - name: Orders
   - name: Admin
 security: []
@@ -340,20 +380,32 @@ paths:
     post:
       tags: [Uploads]
       operationId: requestUpload
-      summary: Request a presigned S3 POST for one circular
+      summary: Request upload targets for one circular and its page images
       description: |
         Rate limit: 10 requests per hour per client (hashed IP) and a global daily cap
         (`DAILY_CAPACITY_REACHED`). The returned POST policy makes S3 itself enforce the size and
-        content type. The server re-checks magic bytes later.
+        content type. The server re-checks size, SHA-256 and magic bytes when the verification is created.
+
+        Contract C5 (M3-0, built in M4): the request declares the original and, for a PDF, a PNG render
+        of each page that has no usable text layer. Each gets its own target. The M1 single-object form
+        (`{contentType, sizeBytes, sha256}`) is still accepted and means an original without renders.
+        On the local dev server the targets are `PUT` URLs on the server itself (`/local-uploads/...`)
+        that stand in for S3; deployed, they are presigned S3 POSTs.
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/UploadRequest' }
             example:
-              contentType: image/jpeg
-              sizeBytes: 482113
-              sha256: 3b2c0f9d6a1e4c5b8f7a6d5e4c3b2a190f8e7d6c5b4a39281706f5e4d3c2b1a0
+              original:
+                contentType: application/pdf
+                sizeBytes: 482113
+                sha256: 3b2c0f9d6a1e4c5b8f7a6d5e4c3b2a190f8e7d6c5b4a39281706f5e4d3c2b1a0
+                pageCount: 1
+              renders:
+                - page: 1
+                  sizeBytes: 912004
+                  sha256: 0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9
       responses:
         '201':
           description: Upload ticket
@@ -472,6 +524,54 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EvidenceBundle' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/NotReady' }
+  /v1/verifications/{verificationId}/corrections:
+    post:
+      tags: [Review]
+      operationId: addCorrection
+      summary: Type a critical field the document shows but OCR could not read (assisted review)
+      description: |
+        Stored as `USER_ENTERED` beside the unchanged OCR value and its evidence, with who typed it and
+        when. A later entry for the same field supersedes the earlier one; both stay in the history.
+        The entry is used only to find the saved official order to compare against. It is not used when
+        it contradicts a readable value (`REVIEW_USER_ENTRY_CONFLICT`, rule H-1). A definite assisted
+        result needs the document's own readable instruction to agree with that order (rule H-2);
+        otherwise `REVIEW_USER_ENTRY_UNCONFIRMED`. The OCR-only `result` never changes. Accepted once
+        the verification is `COMPLETE` with an extraction (409 before; also 409 for an unreadable
+        document). Rate-limited like uploads.
+      parameters:
+        - $ref: '#/components/parameters/VerificationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CorrectionRequest' }
+            example: { field: issueDate, value: '2026-12-17', enteredBy: Parent, note: Date is handwritten }
+      responses:
+        '201':
+          description: The review after this entry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReviewView' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/NotReady' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/CapacityReached' }
+  /v1/verifications/{verificationId}/review:
+    get:
+      tags: [Review]
+      operationId: getReview
+      summary: OCR, typed and source-verified values side by side, with the correction history
+      parameters:
+        - $ref: '#/components/parameters/VerificationId'
+      responses:
+        '200':
+          description: Review
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReviewView' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/NotReady' }
   /v1/districts/{districtCode}/orders:
@@ -754,7 +854,10 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     CapacityReached:
-      description: Daily capacity reached (`DAILY_CAPACITY_REACHED`)
+      description: |
+        New work refused: the daily verification cap is reached (`DAILY_CAPACITY_REACHED`), or new
+        uploads, verifications and corrections are paused by the runtime flag `pause=true`
+        (`SERVICE_PAUSED`). Reads keep working in both cases.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -805,6 +908,7 @@ components:
                 - FORBIDDEN
                 - ALREADY_EXISTS
                 - REVISION_MISMATCH
+                - SERVICE_PAUSED
                 - INTERNAL
             message: { type: string, description: Safe, human-readable. No stack traces or internal ids. }
             requestId: { type: string }
@@ -821,9 +925,9 @@ components:
       description: Non-sensitive facts that prove the request ran on AWS Lambda against AWS data stores. No account IDs, ARNs or secrets.
       required: [region, runtime, adapters, stage, requestId]
       properties:
-        region: { type: string, description: From AWS_REGION, examples: [ap-south-1] }
+        region: { type: [string, 'null'], description: 'From AWS_REGION. null on the local dev server (no region literal is ever substituted).', examples: [ap-south-1] }
         runtime: { type: string, description: From AWS_EXECUTION_ENV, examples: [AWS_Lambda_nodejs26.x] }
-        adapters: { type: string, enum: [aws], description: The deployed stack never runs in-memory adapters. }
+        adapters: { type: string, enum: [aws, memory], description: '`aws` when deployed (the deployed stack never runs in-memory adapters); `memory` only on the local dev server.' }
         stage: { type: string, enum: [dev, prod] }
         requestId: { type: string, description: The Lambda awsRequestId; also returned as header x-ksh-request-id. }
     Readiness:
@@ -892,6 +996,9 @@ components:
         - REVIEW_UNREADABLE_DOCUMENT
         - REVIEW_UNSCORED_OCR_DISAGREEMENT
         - REVIEW_SCHOOL_TYPE_NEEDED
+        - REVIEW_EXCEPTION_UNRESOLVED
+        - REVIEW_USER_ENTRY_CONFLICT
+        - REVIEW_USER_ENTRY_UNCONFIRMED
         - NOT_APPLICABLE_DISTRICT
         - NOT_APPLICABLE_CLASS
         - NOT_APPLICABLE_SCHOOL_CATEGORY
@@ -908,7 +1015,8 @@ components:
         - W_UPLOAD_COVERS_PART_OF_ORDER
         - W_BOARD_SCOPE_NOT_CHECKED
         - W_SCHOOL_CATEGORY_EXCEPTION_NOTED
-    UploadRequest:
+        - W_USER_ENTERED_VALUE_USED
+    UploadOriginal:
       type: object
       required: [contentType, sizeBytes, sha256]
       additionalProperties: false
@@ -916,6 +1024,40 @@ components:
         contentType: { type: string, enum: [image/jpeg, image/png, application/pdf] }
         sizeBytes: { type: integer, minimum: 1, maximum: 8388608 }
         sha256: { $ref: '#/components/schemas/Sha256' }
+        pageCount: { type: integer, minimum: 1, description: PDF only, as counted by the browser; the worker recounts. }
+    UploadRender:
+      type: object
+      required: [page, sizeBytes, sha256]
+      additionalProperties: false
+      properties:
+        page: { type: integer, minimum: 1 }
+        sizeBytes: { type: integer, minimum: 1 }
+        sha256: { $ref: '#/components/schemas/Sha256' }
+    UploadRequest:
+      description: The set form (C5), or the M1 single-object form, which means an original with no renders.
+      oneOf:
+        - type: object
+          required: [original]
+          additionalProperties: false
+          properties:
+            original: { $ref: '#/components/schemas/UploadOriginal' }
+            renders:
+              type: array
+              default: []
+              description: PNG renders of PDF pages without usable text; each page at most once; none for an image.
+              items: { $ref: '#/components/schemas/UploadRender' }
+        - $ref: '#/components/schemas/UploadOriginal'
+    UploadTarget:
+      type: object
+      required: [url, fields, method, maxBytes]
+      properties:
+        url: { type: string, format: uri }
+        fields:
+          type: object
+          additionalProperties: { type: string }
+          description: Form fields to send before the `file` part, in order (empty for a local PUT target).
+        method: { type: string, enum: [POST, PUT], description: 'POST: presigned S3 form. PUT: local dev server only.' }
+        maxBytes: { type: integer }
     UploadTicket:
       type: object
       required: [uploadId, url, fields, expiresAt, maxBytes]
@@ -926,8 +1068,18 @@ components:
           type: object
           additionalProperties: { type: string }
           description: Form fields to send before the `file` part, in order.
+        method: { type: string, enum: [POST, PUT] }
         expiresAt: { type: string, format: date-time, description: Ticket valid for 10 minutes. }
         maxBytes: { type: integer }
+        renders:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/UploadTarget'
+              - type: object
+                required: [page]
+                properties:
+                  page: { type: integer, minimum: 1 }
     VerificationQuery:
       type: object
       required: [districtCode, classLevel, schoolCategory, targetDate]
@@ -979,7 +1131,7 @@ components:
         sizeBytes: { type: integer }
         pages: { type: [integer, 'null'] }
         sha256: { $ref: '#/components/schemas/Sha256' }
-        ocrProvider: { type: [string, 'null'], enum: [tesseract, fixture, textract, bedrock-vision, null] }
+        ocrProvider: { type: [string, 'null'], enum: [tesseract, pdf-text, fixture, textract, bedrock-vision, null] }
         ocrMeanConfidence: { type: [number, 'null'], minimum: 0, maximum: 100 }
     ExtractedField:
       type: object
@@ -991,7 +1143,7 @@ components:
         quote: { type: [string, 'null'], description: Verbatim OCR text. }
         page: { type: [integer, 'null'] }
         lineIds: { type: array, items: { type: string } }
-        parsedBy: { type: string, enum: [RULES, LLM_CONFIRMED_BY_RULES] }
+        parsedBy: { type: string, enum: [RULES, LLM_CONFIRMED_BY_RULES, HUMAN_ENTERED] }
         ocrConfidence: { type: [number, 'null'] }
     ExtractedInstruction:
       type: object
@@ -1021,12 +1173,40 @@ components:
               rawText: { type: string }
               referencedDate: { type: [string, 'null'] }
               referencedNumber: { type: [string, 'null'] }
+        exceptions:
+          type: array
+          description: Exceptions stated in the uploaded order (C12, additive). Absent in extractions made before engine-1.3.0; empty when none was found.
+          items: { $ref: '#/components/schemas/ExtractedException' }
         signals:
           type: object
           properties:
             multipleOrderBlocksSuspected: { type: boolean }
             distinctIssueDatesFound: { type: integer }
             languageDetected: { type: string, enum: [hi, en, mixed] }
+    ExtractedException:
+      type: object
+      required: [exceptionId, kind, text, page, lineIds, inDistributionList, holder, openEndedScope, scope, conditions]
+      properties:
+        exceptionId: { type: string, pattern: '^x[0-9]+$', examples: [x1] }
+        kind: { type: string, enum: [NAMED_SCHOOL_PERMISSION, CATEGORY_UNCHANGED, NOT_COVERED] }
+        text: { type: string, description: Display text of the whole sentence as read. }
+        page: { type: [integer, 'null'] }
+        lineIds: { type: array, items: { type: string } }
+        inDistributionList: { type: boolean }
+        holder: { $ref: '#/components/schemas/ExtractedField' }
+        openEndedScope: { type: boolean, description: 'The wording leaves the set of schools open ("अन्य", "आदि", "etc.").' }
+        scope:
+          type: object
+          properties:
+            classRange: { $ref: '#/components/schemas/ExtractedField' }
+            schoolCategories: { $ref: '#/components/schemas/ExtractedField' }
+        conditions:
+          type: object
+          properties:
+            effectiveFrom: { $ref: '#/components/schemas/ExtractedField' }
+            effectiveTo: { $ref: '#/components/schemas/ExtractedField' }
+            schoolStart: { $ref: '#/components/schemas/ExtractedField' }
+            schoolEnd: { $ref: '#/components/schemas/ExtractedField' }
     Extraction:
       type: object
       required: [method, fields]
@@ -1128,6 +1308,7 @@ components:
         document: { $ref: '#/components/schemas/DocumentInfo' }
         extraction: { oneOf: [{ $ref: '#/components/schemas/Extraction' }, { type: 'null' }] }
         result: { oneOf: [{ $ref: '#/components/schemas/VerificationResult' }, { type: 'null' }] }
+        review: { oneOf: [{ $ref: '#/components/schemas/Review' }, { type: 'null' }], description: Assisted review; null until a correction is made. `result` stays the OCR-only result. }
         engineVersion: { type: string }
         processing:
           oneOf:
@@ -1138,13 +1319,107 @@ components:
               properties:
                 region: { type: string }
                 runtime: { type: string }
-                ocrProvider: { type: string, enum: [tesseract, fixture, textract, bedrock-vision] }
+                ocrProvider: { type: string, enum: [tesseract, pdf-text, fixture, textract, bedrock-vision] }
                 lambdaRequestId: { type: string, description: The processing worker's own context.awsRequestId, persisted by the worker when it starts. Not the asynchronous-invoke acknowledgement id and not the public API request id. }
                 ocrCacheHit: { type: boolean }
                 durationMs: { type: integer }
         createdAt: { type: string, format: date-time }
         completedAt: { type: [string, 'null'], format: date-time }
         expiresAt: { type: string, format: date-time }
+    CorrectionRequest:
+      type: object
+      required: [field, value]
+      additionalProperties: false
+      properties:
+        field: { type: string, enum: [issueDate, orderNumber] }
+        value: { type: string, minLength: 1, maxLength: 60, description: 'issueDate: YYYY-MM-DD. orderNumber: as printed.' }
+        enteredBy: { type: [string, 'null'], maxLength: 80, description: Who typed it, as they describe themselves. }
+        note: { type: [string, 'null'], maxLength: 280 }
+    OcrSnapshot:
+      type: object
+      description: What the document showed for the field when the entry was made; never overwritten.
+      required: [status, value, candidates, quote, page, lineIds]
+      properties:
+        status: { type: string, enum: [FOUND, AMBIGUOUS, ABSENT] }
+        value: { type: [string, 'null'] }
+        candidates: { type: array, items: { type: string } }
+        quote: { type: [string, 'null'] }
+        page: { type: [integer, 'null'] }
+        lineIds: { type: array, items: { type: string } }
+    Correction:
+      type: object
+      required: [correctionId, field, value, origin, enteredBy, note, enteredAt, ocr, outcome, supersededBy]
+      properties:
+        correctionId: { type: string, pattern: '^cor_[0-9]+$' }
+        field: { type: string, enum: [issueDate, orderNumber] }
+        value: { type: string }
+        origin: { type: string, enum: [USER_ENTERED] }
+        enteredBy: { type: [string, 'null'] }
+        note: { type: [string, 'null'] }
+        enteredAt: { type: string, format: date-time }
+        ocr: { $ref: '#/components/schemas/OcrSnapshot' }
+        outcome:
+          type: string
+          enum: [USED, SAME_AS_DOCUMENT, CONFLICTS_WITH_DOCUMENT]
+          description: 'USED: fills a value OCR could not read. SAME_AS_DOCUMENT: equals the readable value. CONFLICTS_WITH_DOCUMENT: contradicts it (not used).'
+        supersededBy: { type: [string, 'null'], description: A later entry for the same field; history is kept. }
+    Review:
+      type: object
+      required: [corrections, assistedResult, updatedAt]
+      properties:
+        corrections: { type: array, items: { $ref: '#/components/schemas/Correction' } }
+        assistedResult:
+          oneOf: [{ $ref: '#/components/schemas/VerificationResult' }, { type: 'null' }]
+          description: The result with the active entries as lookup anchors (warning W_USER_ENTERED_VALUE_USED; trace H-0..H-2). Null when no entry is used.
+        updatedAt: { type: string, format: date-time }
+    ValueOrigin:
+      type: string
+      enum: [OCR_EXTRACTED, USER_ENTERED, SOURCE_VERIFIED]
+    ReviewView:
+      type: object
+      required: [verificationId, fields, corrections, result, assistedResult]
+      properties:
+        verificationId: { $ref: '#/components/schemas/VerificationId' }
+        fields:
+          type: array
+          items:
+            type: object
+            required: [field, ocr, userEntered, official]
+            properties:
+              field: { type: string, enum: [issueDate, orderNumber] }
+              ocr:
+                oneOf:
+                  - type: 'null'
+                  - allOf:
+                      - $ref: '#/components/schemas/OcrSnapshot'
+                      - type: object
+                        properties: { origin: { type: string, enum: [OCR_EXTRACTED] } }
+              userEntered:
+                oneOf:
+                  - type: 'null'
+                  - type: object
+                    required: [origin, correctionId, value, enteredBy, enteredAt, outcome]
+                    properties:
+                      origin: { type: string, enum: [USER_ENTERED] }
+                      correctionId: { type: string }
+                      value: { type: string }
+                      enteredBy: { type: [string, 'null'] }
+                      enteredAt: { type: string, format: date-time }
+                      outcome: { type: string, enum: [USED, SAME_AS_DOCUMENT, CONFLICTS_WITH_DOCUMENT] }
+              official:
+                oneOf:
+                  - type: 'null'
+                  - type: object
+                    description: From the matched saved order (assisted result first, else the OCR-only result).
+                    required: [origin, orderId, value, partial]
+                    properties:
+                      origin: { type: string, enum: [SOURCE_VERIFIED] }
+                      orderId: { type: string }
+                      value: { type: string }
+                      partial: { type: boolean }
+        corrections: { type: array, items: { $ref: '#/components/schemas/Correction' } }
+        result: { $ref: '#/components/schemas/VerificationResult' }
+        assistedResult: { oneOf: [{ $ref: '#/components/schemas/VerificationResult' }, { type: 'null' }] }
     EvidenceBundle:
       type: object
       required: [verificationId, evidence, trace]
@@ -1166,8 +1441,8 @@ components:
               sourceId: { type: string }
               pageUrl: { type: string, format: uri }
               fileUrl: { type: [string, 'null'], format: uri }
-              retrievedAt: { type: string, format: date-time }
-              sha256: { $ref: '#/components/schemas/Sha256' }
+              retrievedAt: { type: [string, 'null'], format: date-time, description: null until our copy of the official file has been retrieved. }
+              sha256: { oneOf: [{ $ref: '#/components/schemas/Sha256' }, { type: 'null' }], description: null until our copy has been hashed. }
     OcrLine:
       type: object
       required: [lineId, text, confidence]
@@ -1189,7 +1464,7 @@ components:
       type: object
       required: [provider, pages]
       properties:
-        provider: { type: string, enum: [tesseract, fixture, textract, bedrock-vision] }
+        provider: { type: string, enum: [tesseract, pdf-text, fixture, textract, bedrock-vision] }
         meanConfidence: { type: [number, 'null'] }
         pages:
           type: array
@@ -1203,6 +1478,15 @@ components:
               lines:
                 type: array
                 items: { $ref: '#/components/schemas/OcrLine' }
+              source: { type: string, enum: [TEXT_LAYER, OCR], description: How the page was read (embedded PDF text or Tesseract OCR). }
+              quality:
+                type: object
+                description: Deterministic text-layer quality check for the page (M3-0 design section 3).
+                required: [usable, reasons]
+                properties:
+                  usable: { type: boolean }
+                  reasons: { type: array, items: { type: string } }
+              renderSha256: { $ref: '#/components/schemas/Sha256' }
     IndexStatus:
       type: object
       required: [districtCode, indexedAt, orderCount, verdictEligibleCount, isStale]

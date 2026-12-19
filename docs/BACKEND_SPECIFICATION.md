@@ -87,9 +87,11 @@ Duplicate detection: OCR cache `ocr/<sha256>.json`; hit ⇒ skip OCR (and any pa
 
 ### 4.2 OCR processing matrix
 
+> **Being replaced (M3-0, 19 Dec 2026):** PDFs of any length up to the limits are read page by page (embedded text where it passes the quality checks, Tesseract.js `hin+eng` for the rest); see [M3_0_PDF_PAGE_DESIGN.md](M3_0_PDF_PAGE_DESIGN.md). The rows below describe the API as it stands until M4/M5 implement contracts C5–C11.
+
 | Input | Default path (`tesseract`) | Optional path (`textract`, off by default) |
 |---|---|---|
-| JPG / PNG / WebP, Hindi, English or mixed | `tesseract.js` with `hin+eng` traineddata from the bundle (`langPath`, no download), page segmentation mode auto; word confidences kept | `DetectDocumentText` with bytes |
+| JPG / PNG / WebP, Hindi, English or mixed | `tesseract.js` with `eng+hin` traineddata from the bundle (`langPath`, no download), page segmentation mode auto; word confidences kept | `DetectDocumentText` with bytes |
 | PDF, 1 page | The **browser rasterises page 1 to PNG** (pdfjs-dist) and uploads the image; the original PDF is not sent | `StartDocumentTextDetection` + polling; page cap 3 via `pdf-lib` |
 | PDF, > 1 page | Blocked in the browser ("upload only the page with the order") | Allowed up to 3 pages |
 | Handwriting / signatures | Not read reliably; low confidence ⇒ the field is not used (Fixture A's handwritten reference number is the model case) | Not read as text |
@@ -117,20 +119,33 @@ OcrDocument ──► normalize() ──► ruleExtract() ───────�
 |---|---|
 | N-1 | Unicode NFC; remove zero-width characters; collapse whitespace; Devanagari digits `०–९` → `0–9` (applied to a **normalised copy**; the original text is kept for quotes) |
 | N-2 | Dates: `dd.mm.yyyy`, `dd/mm/yyyy`, `dd-mm-yyyy`, `d Month yyyy`, `d <Hindi month> yyyy` (including variant spellings such as दिसंबर/दिसम्बर). Day-first (Indian convention). Two-digit years ⇒ `AMBIGUOUS`. Year must be 2000–2100 |
-| N-3 | Times: `9:30`, `09.30`, `9:30 AM`, `प्रातः 9:30 बजे`, `10 बजे`. Without AM/PM a **start** time in 06:00–12:00 is accepted; an **end** time of 1–6 is read as PM; otherwise `AMBIGUOUS` |
-| N-4 | Class ranges: `कक्षा 1 से 8`, `Class I to VIII` (Roman numerals), `1-8`; `पूर्व प्राथमिक`, `नर्सरी`, `बाल वाटिका`, `pre-primary`, `nursery` ⇒ level 0; `from X to Y`. **"up to Class N" (`कक्षा N तक`) is `AMBIGUOUS`** with candidates `{0,N}` and `{1,N}` because orders do not say whether nursery is included |
-| N-5 | School categories: परिषदीय/बेसिक/सरकारी/government ⇒ `GOVERNMENT`; सहायता प्राप्त/aided ⇒ `AIDED`; मान्यता प्राप्त/निजी/private/recognised ⇒ `PRIVATE_RECOGNISED` (board names such as CBSE/ICSE/UP Board are **not** school categories; they go to `boards`); "सभी/all schools/all boards" ⇒ `ALL` |
-| N-6 | Authority: "जिलाधिकारी (…लखनऊ)"/"District Magistrate, Lucknow" ⇒ `DM_LUCKNOW`; "बेसिक शिक्षा अधिकारी" ⇒ `BSA_LUCKNOW`; "जिला विद्यालय निरीक्षक" ⇒ `DIOS_LUCKNOW`. Anything else ⇒ `value: null` with the raw text retained |
+| N-3 | Times: `9:30`, `09.30`, `9:30 AM`, `प्रातः 9:30 बजे`, `10 बजे`. OCR often drops the colon: four digits are read as HH:MM (`0930 बजे`) **only** when they form a valid clock time and `बजे` (or its OCR form `वजे`) or am/pm follows; years, phone numbers and separator-less dates are never times. Afternoon words include the spelling `अपराहन`. Without AM/PM a **start** time in 06:00–12:00 is accepted; an **end** time of 1–6 is read as PM; otherwise `AMBIGUOUS` |
+| N-4 | Class ranges: `कक्षा 1 से 8`, `कक्षा-9 से कक्षा-12`, `Class I to VIII` (Roman numerals), `1-8`, level-first `1 से 8 तक की कक्षाएं`; `पूर्व प्राथमिक`, `प्री-प्राइमरी`, `नर्सरी`, `बाल वाटिका`, `pre-primary`, `nursery` ⇒ level 0; `from X to Y`. **"up to Class N" (`कक्षा N तक`, `कक्षा-N तक`, `N तक की कक्षाओं`) is `AMBIGUOUS`** with candidates `{0,N}` and `{1,N}` because orders do not say whether nursery is included. A reversed or out-of-range range is not read at all |
+| N-5 | School categories (longest phrase first, so `गैर सरकारी` is not also `सरकारी`): परिषदीय/बेसिक/सरकारी/government ⇒ `GOVERNMENT`; सहायता प्राप्त/aided ⇒ `AIDED`; मान्यता प्राप्त/निजी/प्राइवेट/गैर सरकारी/private/non-government/recognised ⇒ `PRIVATE_RECOGNISED` (board names such as CBSE/ICSE/UP Board are **not** school categories; they go to `boards`); "सभी/all schools/all boards" ⇒ `ALL` |
+| N-6 | Authority: "जिलाधिकारी (…लखनऊ)"/"District Magistrate, Lucknow" ⇒ `DM_LUCKNOW`; "बेसिक शिक्षा अधिकारी" ⇒ `BSA_LUCKNOW`; "जिला विद्यालय निरीक्षक" ⇒ `DIOS_LUCKNOW`. Anything else ⇒ `value: null` with the raw text retained. Which mention is the **issuer** is decided by the extractor (5.3). **District** (`districtMentioned`) comes only from the order's words: web-address and e-mail tokens (including OCR-garbled forms) are masked first, because where a copy is published is not the order's jurisdiction. It is read from the letterhead, the operative text (including an explicit statement such as "जनपद लखनऊ के समस्त विद्यालयों") and signature lines; the distribution list (other than its signature lines) and offices the order is addressed to (`X, कानपुर को …`) name recipients and are masked too. Two districts remaining ⇒ `AMBIGUOUS` (S-2, review). A **division** (मण्डल) is named after its headquarters city: a city right after or before `मण्डल`/`मंडल`/`division`/`mandal` ("षष्ठ मण्डल, लखनऊ", "लखनऊ मण्डल") is masked, so a division office's letter does not establish Lucknow district; with nothing else the district stays `ABSENT` (`engine-1.4.0`). Word boundaries treat the danda (`।`, `॥`) as punctuation |
 | N-7 | Order number: lower-case, remove spaces, keep letters/digits and `/` `-` |
-| N-8 | Instruction type keywords: closure (`अवकाश`, `बंद`, `closed`, `holiday`), timing (`समय`, `timing`, `के बाद`, `से ... तक संचालित`), online (`ऑनलाइन`, `online`) |
+| N-8 | Instruction type keywords: closure (`अवकाश`, `बंद`, `closed`, `holiday`), timing (`समय`, `timing`, `के बाद`, or any stated clock time), online (`ऑनलाइन`, `online`). `संचालित` (run, conduct) is **not** a timing word by itself (`engine-1.4.0`): "कंपोजिट विद्यालय संचालित करने" is about running a school; with a stated time ("10:00 बजे से 2:00 बजे तक संचालित") the time already makes it a timing instruction. A negated closure or online word (`अवकाश नहीं रहेगा`, `will not be closed`) makes the type `AMBIGUOUS` |
 | N-9 | Time operators (`TimeConstraint.op`), **wording preserved**: `after 9:30`, `9:30 बजे के बाद` ⇒ `AFTER`; `not before 9:30`, `9:30 से पहले नहीं`, `at or after` ⇒ `AT_OR_AFTER`; `from 10:00`, `10:00 बजे से`, `at 10:00` ⇒ `AT`; `before`/`से पहले` ⇒ `BEFORE`; `not later than` ⇒ `AT_OR_BEFORE`. A bare time with no operator word ⇒ `AMBIGUOUS` (never defaulted). Hindi operator mapping needs native-speaker review |
-| N-10 | Order numbers: a number that is only partly legible (handwritten, cut off, ends in an ellipsis) ⇒ `orderNumberStatus = PARTIAL`, never normalised, never an anchor; only a fully legible number is `FULL` |
+| N-10 | Order numbers: a number that is only partly legible (handwritten, cut off, ends in an ellipsis) ⇒ `orderNumberStatus = PARTIAL`, never normalised, never an anchor; only a fully legible number is `FULL`. A `0` after a Devanagari letter is an abbreviation mark (`ओ0एस0डी0`), not a digit; under a Hindi label, a first segment of Latin letters only (OCR noise where a handwritten number was) makes the number `PARTIAL` |
 
 The keyword and month lists are data tables in `engine/normalize/lexicon.ts`, covered by table-driven tests (including OCR variants). They are best-effort and **tuned against the golden documents**, not claimed complete.
 
 ### 5.3 Rule-based extractor (`engine/extract-rules`)
 
 Always runs (it is the fallback and the cross-check). Heuristics: issue date = date within or beside a "दिनांक/Dated/Date" label, or the last date in the header region; effective dates = dates inside instruction sentences ("से", "तक", "from", "till"); times from instruction sentences; classes and categories from the same sentences; one instruction per sentence group containing a class expression. When more than one plausible candidate exists the field is `AMBIGUOUS` with `candidates`, never silently picked.
+
+Layout rules for real orders (M3, owner-approved 19 Dec 2026):
+
+- **Sentences** also break at the title line (`आदेश`, `ORDER`, …), at the start of the body after it, at numbered or bulleted items at the start of an OCR line (`1)`, `2.`, `(3)`, `•`, and the `o`/`०` OCR makes of a bullet), and at the distribution-list marker. A sentence can still run over several OCR lines; every field's `lineIds` name exactly the lines its quote came from.
+- **Distribution list:** a short line starting with `प्रतिलिपि`/`पृष्ठांकन`/`Copy to` opens it. Sentences after it are not general instructions.
+- **Exceptions (C12, `engine-1.3.0`):** returned in the optional `ExtractedDocument.exceptions` and never also as an instruction. Kinds:
+  - `NAMED_SCHOOL_PERMISSION`: one named school's principal or manager is given permission or exemption (`प्राचार्य … को … अनुमति दी जाती है`), anywhere, the distribution list included;
+  - `CATEGORY_UNCHANGED`: a sentence naming a school category with `यथावत`/`पूर्ववत`/`remain unchanged` ("परिषदीय विद्यालयों में शीतकालीन अवकाश यथावत रहेगा");
+  - `NOT_COVERED`: a sentence naming a school category with `लागू नहीं होगा`/`shall not apply`.
+
+  "शेष निर्देश यथावत रहेंगे" (no category) is not an exception. Each exception keeps the sentence's display text, page and `lineIds`, whether it is in the distribution list, the holder as printed (from the holder's title to `को`/`for`/`is`/the permission word; never matched against a school list), `openEndedScope` (`अन्य`, `आदि`, `etc.`), class range and categories, and its dates and times as `ExtractedField`s. Dates are a stated range or one date followed by `को`/preceded by `on`; any other set of dates (a cited letter's date beside the permitted day) is `AMBIGUOUS` with every date as a candidate.
+- **Issue date:** a date next to `वेबसाइट`/`website`/`पोर्टल`/`portal`, or followed by `प्रकाशित`/`published`/`uploaded`, is a publication date and never the issue date. An unreadable date stays `ABSENT`.
+- **Issuing authority:** an office that is addressed (only names, districts and joiners between it and `को`/`for`), or named in the distribution list other than on a signature line, is a recipient. Of the rest, the first mention in the letterhead (lines before the title line, at least the first five) is compared with the last **signature line** (a line holding only an office, the district, a bracketed name and punctuation), or with the last other mention when no signature line is readable. Agreement ⇒ `FOUND`; disagreement ⇒ `AMBIGUOUS`; no eligible mention ⇒ `ABSENT`.
 
 ### 5.4 LLM locator (`BedrockLocator`, optional)
 
@@ -243,7 +258,9 @@ Properties: pure, synchronous, no randomness, no `Date.now()`, stable ordering (
 | R-4 | Extension: if `c` is not in force on `d` because `d > c.effectiveTo`, and an eligible order `o2` with relation `EXTENDS → o` has an applicable clause in force on `d` ⇒ treated as shadowed by `o2` |
 | R-5 | Outcome: `c` in force and unshadowed ⇒ **`MATCH`**. `c` shadowed/extended ⇒ **`SUPERSEDED`** (successor = governing order; reason `SUPERSEDED_BY_EXPLICIT_RELATION` if `basis = STATED_IN_ORDER`, else `SUPERSEDED_BY_CURATOR_POLICY` plus warning `W_SUPERSESSION_IS_CURATOR_READING`). `c` not in force on `d`, no successor ⇒ **`UNVERIFIED`** (`UNVERIFIED_ORDER_NOT_IN_FORCE_FOR_DATE`, with `matchedOrderId` kept) |
 | R-6 | Governing set `G(Q)` = all unshadowed in-force applicable clauses of eligible orders. Always returned as `applicableOrderIds` (sorted by issue date; **not ranked**). If `G` has clauses from different authorities, or conflicting `instructionType`/times ⇒ warning `W_CONTESTED_AUTHORITIES`; verdict logic is unchanged and the UI shows all |
-| R-7 | **Exceptions are informational.** `exceptions[]` of any clause covering the queried class in the matched, anchored or governing order (whether or not the queried school category is listed) are returned as `exceptionNotes`, with warning `W_SCHOOL_CATEGORY_EXCEPTION_NOTED`. They never change the verdict, never imply a closure or an opening, and never make an order eligible or ineligible |
+| E-1 | **Exceptions read from the upload** (evaluated only when the outcome would be `MATCH`, after R-1 and before R-2..R-5). An exception is *resolved* when its own words, each read `FOUND` with OCR confidence at or above the G-3 minimum, leave the selection out: its dates exclude `targetDate`, its class range excludes `classLevel`, or (closed wording, a category exception, a known school type) its categories exclude `schoolCategory`. A named school is never resolved by category: the parent's school is unknown. Any unresolved exception ⇒ `REVIEW_REQUIRED` (`REVIEW_EXCEPTION_UNRESOLVED`), with the exception's lines and text as evidence and `matchedOrderId` kept. An exception never produces `CONFLICT`, `SUPERSEDED` or `NOT_APPLICABLE`, and is not consulted for those outcomes: OCR alone never decides that an order does not apply |
+| E-2 | **Exceptions recorded on the matched official clauses** (`engine-1.5.0`, owner decision for M4; evaluated after E-1, only when the outcome would be `MATCH`). A curated `ClauseException` is *settled* only when its `mappedCategories` are non-empty, do not include `ALL`, the query's school type is known, and that type is not listed. Otherwise (a named school without mapped categories, the parent's type listed, or type `NOT_SURE`) ⇒ `REVIEW_REQUIRED` (`REVIEW_EXCEPTION_UNRESOLVED`), with the exception text as `OFFICIAL_ORDER_FIELD` evidence and `matchedOrderId` kept. Never `CONFLICT`, `SUPERSEDED` or `NOT_APPLICABLE` |
+| R-7 | **Exception notes.** `exceptions[]` of any clause covering the queried class in the matched, anchored or governing order (whether or not the queried school category is listed) are returned as `exceptionNotes`, with warning `W_SCHOOL_CATEGORY_EXCEPTION_NOTED`. The notes themselves never imply a closure or an opening and never make an order eligible or ineligible; whether a matched clause's exception needs review is decided by E-2 (until `engine-1.4.0` they were informational only) |
 | R-8 | **Missing end date.** `effectiveToStatus = NOT_STATED` keeps the order in force from its start, with `W_OPEN_ENDED_NO_END_DATE`. The engine never invents an expiry and never states the order lasts indefinitely; the UI says "this order states no end date" |
 | R-9 | **Explicit windows are inclusive on both ends** (`effectiveFrom ≤ d ≤ effectiveTo`). A date before `start` or after `effectiveTo` is not in force ⇒ `UNVERIFIED_ORDER_NOT_IN_FORCE_FOR_DATE` (never "school is open") |
 | R-10 | **No relation without a record.** Two orders with disjoint periods (Fixtures A and B) never conflict and never supersede unless a curator-recorded relation exists |
@@ -314,10 +331,11 @@ Each rule evaluation appends a `RuleTrace {ruleId, outcome, detail, inputs}`. Ev
 | `CONFLICT_FIELD_DIFFERS` | CONFLICT | C-5 |
 | `SUPERSEDED_BY_EXPLICIT_RELATION`, `SUPERSEDED_BY_CURATOR_POLICY` | SUPERSEDED | R-5 |
 | `UNVERIFIED_NO_MATCHING_ORDER`, `UNVERIFIED_LOOKALIKE_OF_INDEXED_ORDER`, `UNVERIFIED_ORDER_NOT_IN_FORCE_FOR_DATE`, `UNVERIFIED_INDEX_EMPTY` | UNVERIFIED | U-1, U-2, R-5, A-0 |
-| `REVIEW_OCR_LOW_CONFIDENCE`, `REVIEW_MISSING_AUTHORITY`, `REVIEW_MISSING_ISSUE_DATE`, `REVIEW_MISSING_INSTRUCTION`, `REVIEW_AMBIGUOUS_FIELD`, `REVIEW_MULTIPLE_ORDERS_DETECTED`, `REVIEW_EXTRACTION_INVALID`, `REVIEW_UNGROUNDED_VALUE`, `REVIEW_AMBIGUOUS_ANCHOR`, `REVIEW_UNREADABLE_DOCUMENT`, `REVIEW_UNSCORED_OCR_DISAGREEMENT`, `REVIEW_SCHOOL_TYPE_NEEDED` | REVIEW_REQUIRED | G-rules, A-3 |
+| `REVIEW_OCR_LOW_CONFIDENCE`, `REVIEW_MISSING_AUTHORITY`, `REVIEW_MISSING_ISSUE_DATE`, `REVIEW_MISSING_INSTRUCTION`, `REVIEW_AMBIGUOUS_FIELD`, `REVIEW_MULTIPLE_ORDERS_DETECTED`, `REVIEW_EXTRACTION_INVALID`, `REVIEW_UNGROUNDED_VALUE`, `REVIEW_AMBIGUOUS_ANCHOR`, `REVIEW_UNREADABLE_DOCUMENT`, `REVIEW_UNSCORED_OCR_DISAGREEMENT`, `REVIEW_SCHOOL_TYPE_NEEDED`, `REVIEW_EXCEPTION_UNRESOLVED` | REVIEW_REQUIRED | G-rules, A-3, E-1, E-2 |
+| `REVIEW_USER_ENTRY_CONFLICT`, `REVIEW_USER_ENTRY_UNCONFIRMED` | REVIEW_REQUIRED | H-1, H-2 (assisted review, M4; only in `review.assistedResult`) |
 | `NOT_APPLICABLE_DISTRICT`, `NOT_APPLICABLE_CLASS`, `NOT_APPLICABLE_SCHOOL_CATEGORY` | NOT_APPLICABLE | S-1, R-1 |
 
-Warnings: `W_CONTESTED_AUTHORITIES`, `W_INDEX_STALE`, `W_OPEN_ENDED_NO_END_DATE`, `W_EFFECTIVE_DATE_ASSUMED_FROM_ISSUE`, `W_SUPERSESSION_IS_CURATOR_READING`, `W_SCHOOL_NOTICE_NOT_COVERED`, `W_AI_EXTRACTION_UNAVAILABLE`, `W_UPLOAD_COVERS_PART_OF_ORDER`, `W_BOARD_SCOPE_NOT_CHECKED`, `W_SCHOOL_CATEGORY_EXCEPTION_NOTED`.
+Warnings: `W_CONTESTED_AUTHORITIES`, `W_INDEX_STALE`, `W_OPEN_ENDED_NO_END_DATE`, `W_EFFECTIVE_DATE_ASSUMED_FROM_ISSUE`, `W_SUPERSESSION_IS_CURATOR_READING`, `W_SCHOOL_NOTICE_NOT_COVERED`, `W_AI_EXTRACTION_UNAVAILABLE`, `W_UPLOAD_COVERS_PART_OF_ORDER`, `W_BOARD_SCOPE_NOT_CHECKED`, `W_SCHOOL_CATEGORY_EXCEPTION_NOTED`, `W_USER_ENTERED_VALUE_USED` (assisted review only).
 
 ### 6.10 Language and safety invariants (tested)
 
@@ -326,6 +344,21 @@ Warnings: `W_CONTESTED_AUTHORITIES`, `W_INDEX_STALE`, `W_OPEN_ENDED_NO_END_DATE`
 3. `MATCH` requires: grounded fields, OCR gates passed, eligible order, in force, unshadowed.
 4. The LLM output path cannot reach `verify()` except through `ExtractedDocument` after grounding.
 5. Absence of governing orders is represented as an empty list, never as "open".
+
+### 6.11 Assisted review: typed values for unreadable critical fields (M4, owner decision 19 Dec 2026)
+
+A person may type `issueDate` or `orderNumber` when the document shows it but OCR could not read it (typically handwriting). This runs in the API (`services/api/src/pipeline/review.ts`); `verify()` and its rules are unchanged.
+
+- **Storage.** Each entry is a `Correction` in `review.corrections` on the verification: `origin: USER_ENTERED`, the value, `enteredBy` and `note` as given, `enteredAt`, and a snapshot of the OCR field at that moment (`status`, value, candidates, quote, page, `lineIds`). The OCR `extraction` and the OCR-only `result` are never modified. A later entry for the same field sets `supersededBy` on the earlier one; history is kept.
+- **Origins stay separate.** The review view shows, per field, the `OCR_EXTRACTED` snapshot, the `USER_ENTERED` value and the `SOURCE_VERIFIED` value of the matched saved order, side by side; they are never merged.
+
+| ID | Rule |
+|---|---|
+| H-1 | **An entry that contradicts the document is not used.** Readable OCR value (`FOUND`) different from the entry, or an `AMBIGUOUS` field whose candidates do not include it ⇒ outcome `CONFLICTS_WITH_DOCUMENT`; the assisted result is `REVIEW_REQUIRED` (`REVIEW_USER_ENTRY_CONFLICT`) with no matched order. Equal to the readable value ⇒ `SAME_AS_DOCUMENT` (nothing to re-run; no assisted result) |
+| H-0 | **Used only as a lookup anchor.** Otherwise (`ABSENT`, or one of the candidates) ⇒ `USED`: `verify()` runs again with the field set to the entry (`parsedBy: HUMAN_ENTERED`, no quote, no line evidence). Every other field is still the one read from the document. Warning `W_USER_ENTERED_VALUE_USED`; trace `H-0` names the correction ids |
+| H-2 | **No definite result from an entry alone.** If the re-run gives `MATCH` or `SUPERSEDED`, it stands only when the document's own instruction was paired with the order (`C-2` passed) and nothing differed; otherwise, and always for `CONFLICT` (a difference seen only through a typed anchor may mean the entry chose the wrong order), the assisted result is `REVIEW_REQUIRED` (`REVIEW_USER_ENTRY_UNCONFIRMED`). All other rules (E-1/E-2 exceptions, applicability, gates) apply unchanged |
+
+The assisted result is stored as `review.assistedResult`, beside the OCR-only `result`. An entry is never evidence that a notice was issued by the office it names.
 
 ## 7. Official-order management (backend)
 
@@ -345,7 +378,8 @@ Same validation module as the script (`packages/shared/validateOrder`), so the t
 | `STAGE` | `dev` | `dev` or `prod` |
 | `AWS_REGION` | provided by the Lambda platform (never set or defaulted in code; no region literal anywhere) | The chosen Indian region |
 | `TABLE_ORDERS`, `TABLE_VERIFICATIONS`, `TABLE_OPS` | from the SAM template | |
-| `ADAPTERS` | `aws` (template) | `aws` or `memory`; `memory` is **refused** when `AWS_EXECUTION_ENV` is set |
+| `ADAPTERS` | `memory` (code default); the SAM template sets `aws` explicitly | `aws` or `memory`. `memory` is **refused** when `AWS_EXECUTION_ENV` is set; `aws` outside Lambda is **refused** unless `KSH_ALLOW_LIVE_AWS=1` |
+| `KSH_ALLOW_LIVE_AWS` | unset | Deliberate, owner-controlled opt-in for live AWS adapters outside Lambda (only the exact value `1` counts). Never set by tests, CI or agents |
 | `STAGE` | from the template | `dev` or `prod`; reported by `/v1/ready` |
 | `BUCKET_DATA`, `BUCKET_CORPUS` | from the SAM template | |
 | `PROCESS_FUNCTION_NAME` | from the SAM template | async invoke target |
@@ -354,7 +388,7 @@ Same validation module as the script (`packages/shared/validateOrder`), so the t
 | `ENABLE_TEXTRACT` | `false` | must be `true` to construct `TextractProvider` |
 | `ENABLE_BEDROCK` | `false` | must be `true` to construct any Bedrock adapter |
 | `OCR_MEAN_MIN_TESSERACT`, `OCR_FIELD_MIN_TESSERACT` | `65`, `60` | provisional; calibrated in M3 |
-| `TESSERACT_LANGS` | `hin+eng` | |
+| `TESSERACT_LANGS` | `eng+hin` | Bundled languages joined by `+`, primary first; validated at start-up. Owner decision 19 Dec 2026 ([M3_0 §10](M3_0_PDF_PAGE_DESIGN.md)); re-evaluated in calibration |
 | `BEDROCK_ENABLED` | `false` | `true` ⇒ LLM locator (requires `ENABLE_BEDROCK`); `false` ⇒ rules only |
 | `BEDROCK_MODEL_ID` | *(set in M0 from the console; not hard-coded)* | model or inference profile id |
 | `BEDROCK_TIMEOUT_MS` | `20000` | |
@@ -373,15 +407,28 @@ Secrets: only the IP-hash key (SSM Parameter Store SecureString). No third-party
 |---|---|
 | Idempotent creation | `IDEM#clientRequestId` conditional put in the same transaction as the verification |
 | Idempotent worker | `QUEUED → OCR_RUNNING` conditional update with `attempts + 1`; a second invocation fails the condition and exits; each later transition is also conditional on the expected prior state |
-| Retries | OCR provider: tesseract none (deterministic, one attempt, timeout 90 s); Textract 3× (jitter) when enabled; Bedrock 1 repair retry when enabled; DynamoDB SDK default retries (3); S3 SDK default. **No automatic worker retry** (async `retryAttempts: 0`) |
-| Stuck jobs | `GET` derives `FAILED(TIMEOUT)` when a non-terminal item is older than 5 min; admin reprocess can re-queue |
+| Retries | OCR provider: tesseract none (deterministic, one attempt, timeout 90 s); Textract 3× (jitter) when enabled; Bedrock 1 repair retry when enabled; DynamoDB SDK default retries (3); S3 SDK default. **No automatic redelivery of the worker invoke** (async `retryAttempts: 0`). M4: the worker itself re-queues a job once after a storage outage (`StorageError`; at most 2 attempts in all), then `FAILED(STORAGE_ERROR)`, retryable. Any other error ⇒ `FAILED(INTERNAL)` at once, not retried |
+| Stuck jobs | `GET` (status, result and every read of the verification) marks a non-terminal item older than 5 min (from `createdAt`) `FAILED(TIMEOUT)`, retryable, by a conditional update; a worker that finishes later cannot overwrite it. Admin reprocess can re-queue (not built yet) |
 | Partial failure | Result is written once, atomically, on completion; no partial verdicts are ever visible |
 | Graceful degradation | Bedrock disabled or failing ⇒ rules-only extraction (+ `W_AI_EXTRACTION_UNAVAILABLE` only if Bedrock was expected); paid OCR error ⇒ `tesseract`; OCR failure ⇒ `FAILED(OCR_UNAVAILABLE)` (retryable); index unreadable ⇒ `FAILED(STORAGE_ERROR)` (never a guessed verdict) |
 | Error sanitisation | Internal errors logged with `requestId`; clients get a fixed message per code |
 
-## 10. Logging and metrics
+### 9.1 Processing lifecycle as built (M4, `services/api/src/pipeline/worker.ts`)
 
-Structured JSON (Powertools Logger). Fields: `requestId`, `verificationId`, `stage`, `durationMs`, `verdict`, `reasonCodes`, `ocrProvider`, `cacheHit`. **Never logged:** OCR text, quotes, uploaded bytes, IPs (only `ipHash` prefix). Metrics (namespace `KalSchoolHai`): `VerificationCompleted{verdict}`, `VerificationFailed{code}`, `OcrLatencyMs`, `BedrockLatencyMs`, `BedrockFallback`, `OcrCacheHit`, `DailyCapHit`, `RateLimited`. Alarms are listed in [INFRASTRUCTURE_DEPLOYMENT.md](INFRASTRUCTURE_DEPLOYMENT.md) §9.
+| Step | Status after | What happens |
+|---|---|---|
+| Create (`POST /v1/verifications`) | `QUEUED` | Upload record found; the original (and each declared page render) re-checked for exact size, SHA-256 and magic bytes (415 otherwise); record written with the idempotency key; daily cap counted; job queued |
+| Worker start | `OCR_RUNNING` | Conditional `QUEUED → OCR_RUNNING`, `attempts + 1`, worker request id recorded; a duplicate delivery fails the condition and exits |
+| Read | `OCR_RUNNING` | `readDocument` (M3): limits before OCR, PDF text layer or Tesseract per page. Outside the limits or not a real PDF/image ⇒ `FAILED` (`UNSUPPORTED_FILE` / `TOO_MANY_PAGES`, not retryable). A page not read ⇒ `COMPLETE` with `REVIEW_UNREADABLE_DOCUMENT` (trace `COVERAGE`), no extraction |
+| Extract | `EXTRACTING` | OCR document saved (`ocr/<sha256>.json`); `extractRules` + `groundAndMerge` (rules only); exceptions kept in `extraction.fields.exceptions` |
+| Verify | `VERIFYING` | `verify()` against the district's saved orders and index metadata, today in IST |
+| Done | `COMPLETE` | Result, evidence and trace written once, atomically |
+
+
+
+Structured JSON (Powertools Logger). Fields: `requestId`, `verificationId`, `stage`, `durationMs`, `verdict`, `reasonCodes`, `ocrProvider`, `cacheHit`. **Never logged:** OCR text, quotes, uploaded bytes, IPs (only `ipHash` prefix).
+
+**As built (M4, local; `Logger` port):** one `request` line per API call: `requestId`, `method`, `route` (the route **template**, e.g. `/v1/verifications/{verificationId}`, never the raw path or query string), `status`, `durationMs`, `errorCode`, and for a 500 only the error's class name (`errorName`), never its message. One `verification` line per worker outcome: `verificationId`, `lambdaRequestId`, `status`, `stage`, `ocrProvider`, `cacheHit`, `verdict`, `reasonCodes`, `failureCode`, `attempts`, `durationMs`. Nothing else: no OCR text, document bytes, file names, request bodies, free-text values (corrections' `value`, `note`, `enteredBy`), headers, credentials or client addresses. CS-10 plants sentinels in all of those and checks every field against an allow-list. The dev server writes the lines to stdout; the Lambda adapter will hand them to Powertools. Metrics (namespace `KalSchoolHai`): `VerificationCompleted{verdict}`, `VerificationFailed{code}`, `OcrLatencyMs`, `BedrockLatencyMs`, `BedrockFallback`, `OcrCacheHit`, `DailyCapHit`, `RateLimited`. Alarms are listed in [INFRASTRUCTURE_DEPLOYMENT.md](INFRASTRUCTURE_DEPLOYMENT.md) §9.
 
 ## 11. Module-to-requirement traceability
 
@@ -399,7 +446,8 @@ Structured JSON (Powertools Logger). Fields: `requestId`, `verificationId`, `sta
 
 * Every response adds `x-ksh-region` (`AWS_REGION`), `x-ksh-runtime` (`AWS_EXECUTION_ENV`) and `x-ksh-request-id` (Lambda request id). None contains account data.
 * `/v1/health` and `/v1/ready` return `deployment {region, runtime, adapters, stage, requestId}`; `Verification.processing {region, runtime, ocrProvider, lambdaRequestId, ocrCacheHit, durationMs}` is written by `ProcessFunction`.
-* Startup guard: if `ADAPTERS=memory` and `AWS_EXECUTION_ENV` is set, throw before serving.
+* Startup guards: if `ADAPTERS=memory` and `AWS_EXECUTION_ENV` is set, throw before serving; if `ADAPTERS=aws` without `AWS_EXECUTION_ENV` and without `KSH_ALLOW_LIVE_AWS=1`, throw (local runs fail closed instead of reaching the live account). AWS SDK clients are constructed only in `adapters/aws/clients.ts`, which repeats the check.
+* Local tests run with AWS credentials removed, metadata discovery disabled and AWS endpoints blocked (`tests/setup/preload.mjs`); see [TESTING_STRATEGY.md](TESTING_STRATEGY.md) §4.
 * SSM flag `retainUploads` (default `false`): when true, the completed upload is not deleted, so the object can be shown in the demo. Only for sample documents; read with a 60-second cache.
 * Structured log line per verification: `verificationId, stage, ocrProvider, verdict, lambdaRequestId, durationMs`; no document text, no IP.
 

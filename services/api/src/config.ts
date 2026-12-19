@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { OcrProviderId } from '@ksh/shared';
+import { parseTesseractLangs } from './adapters/ocr/langs.js';
 
 const flag = z
   .enum(['true', 'false'])
@@ -15,7 +16,10 @@ const num = (d: number) => z.coerce.number().default(d);
 export const Env = z
   .object({
     STAGE: z.enum(['dev', 'prod']).default('dev'),
-    ADAPTERS: z.enum(['aws', 'memory']).default('aws'),
+    // Fail closed: local processes default to in-memory adapters. The deployed template sets ADAPTERS=aws explicitly.
+    ADAPTERS: z.enum(['aws', 'memory']).default('memory'),
+    // Deliberate, user-controlled opt-in for live AWS adapters outside Lambda. Only the exact value '1' counts.
+    KSH_ALLOW_LIVE_AWS: z.string().optional(),
     AWS_REGION: z.string().optional(),
     AWS_EXECUTION_ENV: z.string().optional(),
     TABLE_ORDERS: z.string().optional(),
@@ -24,7 +28,8 @@ export const Env = z
     BUCKET_DATA: z.string().optional(),
     BUCKET_CORPUS: z.string().optional(),
     PROCESS_FUNCTION_NAME: z.string().optional(),
-    OCR_PROVIDER: OcrProviderId.default('tesseract'),
+    // pdf-text is a document source recorded by the reader, not an OCR engine one can select.
+    OCR_PROVIDER: OcrProviderId.exclude(['pdf-text']).default('tesseract'),
     OCR_PROVIDER_FALLBACK: z.enum(['none', 'tesseract']).default('none'),
     ENABLE_TEXTRACT: flag,
     ENABLE_BEDROCK: flag,
@@ -35,7 +40,11 @@ export const Env = z
     OCR_FIELD_MIN_TESSERACT: num(60),
     OCR_MEAN_MIN: num(85),
     OCR_FIELD_MIN: num(80),
-    TESSERACT_LANGS: z.string().default('hin+eng'),
+    // Language order, primary first (owner decision 19 Dec 2026: eng+hin; see adapters/ocr/tesseract.ts).
+    TESSERACT_LANGS: z
+      .string()
+      .default('eng+hin')
+      .refine((v) => parseTesseractLangs(v) !== null, { message: 'TESSERACT_LANGS must be bundled languages joined by "+", e.g. eng+hin' }),
     MAX_UPLOAD_BYTES: num(8388608),
     DAILY_VERIFICATION_CAP: num(300),
     IP_HASH_SECRET_PARAM: z.string().optional(),
@@ -53,6 +62,13 @@ export const Env = z
     }
     if (e.ADAPTERS === 'memory' && e.AWS_EXECUTION_ENV) {
       ctx.addIssue({ code: 'custom', path: ['ADAPTERS'], message: 'In-memory adapters are refused inside AWS Lambda' });
+    }
+    if (e.ADAPTERS === 'aws' && !e.AWS_EXECUTION_ENV && e.KSH_ALLOW_LIVE_AWS !== '1') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ADAPTERS'],
+        message: 'ADAPTERS=aws outside AWS Lambda would reach the live AWS account; refused unless the user deliberately sets KSH_ALLOW_LIVE_AWS=1',
+      });
     }
   });
 export type Config = z.infer<typeof Env>;

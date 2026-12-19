@@ -9,10 +9,12 @@ import {
   EVIDENCE_KINDS,
   EXCEPTION_EFFECTS,
   EXCEPTION_SUBJECTS,
+  EXTRACTED_EXCEPTION_KINDS,
   EvidenceTier,
   FieldStatus,
   InstructionType,
   OcrProviderId,
+  PageSource,
   OrderNumberStatus,
   OrderSchoolCategory,
   OrderStatus,
@@ -298,7 +300,7 @@ export interface ExtractedField<T> {
   quote: string | null;
   page: number | null;
   lineIds: string[];
-  parsedBy: 'RULES' | 'LLM_CONFIRMED_BY_RULES';
+  parsedBy: 'RULES' | 'LLM_CONFIRMED_BY_RULES' | 'HUMAN_ENTERED';
   ocrConfidence: number | null;
 }
 
@@ -313,6 +315,33 @@ export const ExtractedInstruction = z.object({
 });
 export type ExtractedInstruction = z.infer<typeof ExtractedInstruction>;
 
+/**
+ * An exception stated in the uploaded order (contract C12, additive). Kept with its exact text and line evidence;
+ * never an instruction. The engine uses it only to decide whether the parent's selection may be excepted (E-1).
+ */
+export const ExtractedException = z.object({
+  exceptionId: z.string().regex(/^x\d+$/),
+  kind: z.enum(EXTRACTED_EXCEPTION_KINDS),
+  /** Display text of the whole sentence, as read. */
+  text: z.string().min(1),
+  page: z.number().int().nullable(),
+  lineIds: z.array(z.string()),
+  /** Found in the distribution (copy) list. */
+  inDistributionList: z.boolean(),
+  /** The named school or office as printed ("प्रधानाचार्य, … स्कूल"); never matched against a school list. */
+  holder: extractedField(z.string()),
+  /** The wording leaves the set of schools open ("अन्य", "आदि", "etc."), so the category cannot settle it. */
+  openEndedScope: z.boolean(),
+  scope: z.object({ classRange: extractedField(ClassRange), schoolCategories: extractedField(SchoolCategoryList) }),
+  conditions: z.object({
+    effectiveFrom: extractedField(DateOnly),
+    effectiveTo: extractedField(DateOnly),
+    schoolStart: extractedField(TimeConstraint),
+    schoolEnd: extractedField(TimeConstraint),
+  }),
+});
+export type ExtractedException = z.infer<typeof ExtractedException>;
+
 export const ExtractedDocument = z.object({
   issuerAuthority: extractedField(AuthorityId),
   orderNumber: extractedField(z.string()),
@@ -322,6 +351,8 @@ export const ExtractedDocument = z.object({
   supersessionReferences: z.array(
     z.object({ rawText: z.string(), referencedDate: DateOnly.nullable().optional(), referencedNumber: z.string().nullable().optional() }),
   ),
+  /** Absent in extractions made before C12; [] when none was found. */
+  exceptions: z.array(ExtractedException).optional(),
   signals: z.object({
     multipleOrderBlocksSuspected: z.boolean(),
     distinctIssueDatesFound: z.number().int().min(0),
@@ -357,6 +388,10 @@ export const OcrDocument = z.object({
       widthPx: z.number().int().nullable(),
       heightPx: z.number().int().nullable(),
       lines: z.array(OcrLine),
+      // Page-level evidence (M3-0 design C2), optional so earlier documents stay valid.
+      source: PageSource.optional(),
+      quality: z.object({ usable: z.boolean(), reasons: z.array(z.string()) }).optional(),
+      renderSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
     }),
   ),
 });
@@ -438,6 +473,59 @@ export const Processing = z.object({
 });
 export type Processing = z.infer<typeof Processing>;
 
+// ---------- assisted review (M4; DATABASE_SCHEMA 5.3 `review`) ----------
+
+/** Fields a person may transcribe: the ones most often handwritten on real orders. */
+export const CORRECTABLE_FIELDS = ['issueDate', 'orderNumber'] as const;
+export const CorrectableField = z.enum(CORRECTABLE_FIELDS);
+export type CorrectableField = z.infer<typeof CorrectableField>;
+
+/** Where a value came from. Never merged: each is stored and shown on its own. */
+export const VALUE_ORIGINS = ['OCR_EXTRACTED', 'USER_ENTERED', 'SOURCE_VERIFIED'] as const;
+export const ValueOrigin = z.enum(VALUE_ORIGINS);
+
+/** What the document showed for the field when the correction was made: kept, never overwritten. */
+export const OcrSnapshot = z.object({
+  status: z.enum(['FOUND', 'AMBIGUOUS', 'ABSENT']),
+  value: z.string().nullable(),
+  candidates: z.array(z.string()),
+  quote: z.string().nullable(),
+  page: z.number().int().nullable(),
+  lineIds: z.array(z.string()),
+});
+
+/**
+ * USED: no readable value, the entry fills the gap. SAME_AS_DOCUMENT: equals the readable value.
+ * CONFLICTS_WITH_DOCUMENT: contradicts a readable value (or is not one of the ambiguous candidates); not used.
+ */
+export const CORRECTION_OUTCOMES = ['USED', 'SAME_AS_DOCUMENT', 'CONFLICTS_WITH_DOCUMENT'] as const;
+
+export const Correction = z.object({
+  correctionId: z.string().regex(/^cor_\d+$/),
+  field: CorrectableField,
+  value: z.string(),
+  origin: z.literal('USER_ENTERED'),
+  enteredBy: z.string().nullable(),
+  note: z.string().nullable(),
+  enteredAt: z.string(),
+  ocr: OcrSnapshot,
+  outcome: z.enum(CORRECTION_OUTCOMES),
+  /** A later correction of the same field replaces this one for the assisted result; history is kept. */
+  supersededBy: z.string().nullable(),
+});
+export type Correction = z.infer<typeof Correction>;
+
+export const Review = z.object({
+  corrections: z.array(Correction),
+  /**
+   * The engine's result with the active corrections as lookup anchors. Kept beside, never instead of, the OCR-only
+   * `result`. Definite only when the document's own readable fields agree with a source-verified order.
+   */
+  assistedResult: VerificationResult.nullable(),
+  updatedAt: z.string(),
+});
+export type Review = z.infer<typeof Review>;
+
 export const VerificationRecord = z.object({
   verificationId: z.string().regex(/^ver_[A-Za-z0-9_-]{22}$/),
   uploadId: z.string().regex(/^upl_[A-Za-z0-9_-]{22}$/),
@@ -464,5 +552,7 @@ export const VerificationRecord = z.object({
   startedAt: z.string().nullable(),
   completedAt: z.string().nullable(),
   expiresAt: z.number().int(),
+  /** Assisted review (M4, additive): absent until a person enters a correction. */
+  review: Review.optional(),
 });
 export type VerificationRecord = z.infer<typeof VerificationRecord>;

@@ -1,4 +1,4 @@
-import type { ExtractedDocument, ExtractedField, ExtractedInstruction, OcrDocument } from '@ksh/shared';
+import type { ExtractedDocument, ExtractedException, ExtractedField, ExtractedInstruction, OcrDocument } from '@ksh/shared';
 import {
   findAuthorities,
   findDates,
@@ -13,7 +13,24 @@ import {
   toAsciiDigits,
   type Parsed,
 } from '../normalize/index.js';
-import { ISSUE_DATE_LABELS, REFERENCE_WORDS, SUPERSESSION_WORDS } from '../normalize/lexicon.js';
+import {
+  ADDRESSED_WORDS,
+  AUTHORITY_WORDS,
+  DISTRICT_SUFFIX_WORDS,
+  DISTRIBUTION_MARKERS,
+  HOLDER_END_WORDS,
+  ISSUE_DATE_LABELS,
+  NAMED_SCHOOL_HOLDERS,
+  NOT_COVERED_WORDS,
+  OPEN_SCOPE_WORDS,
+  PERMISSION_WORDS,
+  PUBLICATION_AFTER_WORDS,
+  PUBLICATION_WORDS,
+  REFERENCE_WORDS,
+  SUPERSESSION_WORDS,
+  TITLE_WORDS,
+  UNCHANGED_WORDS,
+} from '../normalize/lexicon.js';
 
 interface LineSpan {
   lineId: string;
@@ -83,17 +100,62 @@ export class LaidOutText {
   }
 }
 
+const AUTHORITY_PHRASES = AUTHORITY_WORDS.flatMap((a) => a.words).sort((a, b) => b.length - a.length);
+const FILLER = new RegExp(
+  `^(?:[\\s,/()\\-–:;]+|\\([^)]{0,24}\\)|(?:${[...DISTRICT_SUFFIX_WORDS, ...AUTHORITY_PHRASES, 'जिला', 'district', 'एवं', 'तथा', 'व', 'and', 'the']
+    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|')})(?![a-z\\u0900-\\u0963\\u0966-\\u097F]))`,
+);
+
+/**
+ * When the office named just before `pos` is the addressee (only names, districts and joiners until "को"/"for"),
+ * the end of the addressing word; otherwise -1.
+ */
+function addressedEnd(norm: string, pos: number): number {
+  let rest = norm.slice(pos, pos + 160);
+  let at = pos;
+  for (let guard = 0; guard < 20; guard++) {
+    const m = FILLER.exec(rest);
+    if (!m || m[0].length === 0) break;
+    rest = rest.slice(m[0].length);
+    at += m[0].length;
+  }
+  const w = ADDRESSED_WORDS.find((a) => findPhrase(rest, a) === 0);
+  return w === undefined ? -1 : at + w.length;
+}
+
+const DISTRICT_NAME = new RegExp(
+  `(?<![a-z\\u0900-\\u0963\\u0966-\\u097F])(?:${DISTRICT_SUFFIX_WORDS.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![a-z\\u0900-\\u0963\\u0966-\\u097F])`,
+  'g',
+);
+
+/** A signature line holds an office and nothing else but the district, an officer's name in brackets and punctuation. */
+function isSignatureLine(line: string): boolean {
+  let rest = line.replace(/\([^)]*\)/g, ' ').replace(DISTRICT_NAME, ' ');
+  rest = rest.replace(/[\s,।|.:;\-–/]+/g, ' ').trim().replace(/^(जिला|district)\s+/, '');
+  return AUTHORITY_PHRASES.some((w) => rest === w || rest === `जिला ${w}`);
+}
+
 export function emptyField<T>(): ExtractedField<T> {
   return { status: 'ABSENT', value: null, candidates: [], quote: null, page: null, lineIds: [], parsedBy: 'RULES', ocrConfidence: null };
 }
 
 const ABBREVIATIONS = /(?:^|[\s(])(no|nos|dr|sri|shri|smt|st|a\.m|p\.m|w\.e\.f|i\.e|e\.g|ref|vs|govt|u\.p)$/;
 
-/** Sentence spans: split at danda, ';', or '.' followed by a space (not after common abbreviations or inside numbers). */
-export function sentences(norm: string): Span[] {
+/**
+ * Sentence spans: split at danda, ';', or '.' followed by a space (not after common abbreviations or inside numbers),
+ * and before each offset in `breaks` (the start of a numbered or bulleted item: real orders list instructions as
+ * "1) ...", "2) ..." whose preamble often has no full stop).
+ */
+export function sentences(norm: string, breaks: readonly number[] = []): Span[] {
   const out: Span[] = [];
+  const breakAt = new Set(breaks);
   let start = 0;
   for (let i = 0; i < norm.length; i++) {
+    if (breakAt.has(i) && i > start) {
+      if (norm.slice(start, i).trim()) out.push({ start, end: i });
+      start = i;
+    }
     const ch = norm[i];
     let cut = false;
     if (ch === '।' || ch === '|' || ch === ';') cut = true;
@@ -130,16 +192,120 @@ function datesInSentence(text: string): { from: Parsed<string>; to: Parsed<strin
   return { from, to };
 }
 
+/** "1) ", "2. ", "(3) ", "a) ", bullets, and the "o"/"०" that OCR makes of a bullet. */
+const LIST_ITEM = /^(?:\(?\d{1,2}\s*[).]|\(?[a-h]\)|[•●▪◦‣∙·*]|[o०]\.?)(?=\s)/;
+const lineText = (t: LaidOutText, l: LineSpan) => t.norm.slice(l.start, l.end);
+const isDistributionMarker = (text: string) => text.length <= 80 && DISTRIBUTION_MARKERS.some((w) => findPhrase(text, w) === 0);
+
+/** Exception for one named school (its principal or manager is given permission or exemption). */
+function isNamedSchoolException(text: string): boolean {
+  return NAMED_SCHOOL_HOLDERS.some((w) => findPhrase(text, w) >= 0) && PERMISSION_WORDS.some((w) => findPhrase(text, w) >= 0);
+}
+
+const escRe = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** First whole-word occurrence of any of `words` (Devanagari-aware: a word inside another word does not count). */
+function wordAt(text: string, words: readonly string[]): number {
+  const m = new RegExp(`(?<![a-z0-9\\u0900-\\u0963\\u0966-\\u097F])(?:${words.map(escRe).join('|')})(?![a-z0-9\\u0900-\\u0963\\u0966-\\u097F])`).exec(text);
+  return m ? m.index : -1;
+}
+
+type ExceptionKind = ExtractedException['kind'];
+
+/** The exception a sentence states, if any. A one-school permission, or a category kept as it was or not covered. */
+function exceptionKind(text: string): ExceptionKind | null {
+  if (isNamedSchoolException(text)) return 'NAMED_SCHOOL_PERMISSION';
+  if (parseSchoolCategories(text).status === 'ABSENT') return null;
+  if (wordAt(text, UNCHANGED_WORDS) >= 0) return 'CATEGORY_UNCHANGED';
+  if (wordAt(text, NOT_COVERED_WORDS) >= 0) return 'NOT_COVERED';
+  return null;
+}
+
+/**
+ * Span of the excepted school's name as printed: from the holder's title to the addressing word or the verb. Called
+ * only for a NAMED_SCHOOL_PERMISSION sentence, which always holds a holder's title.
+ */
+function holderSpan(text: string): Span {
+  const start = Math.min(...NAMED_SCHOOL_HOLDERS.map((w) => findPhrase(text, w)).filter((i) => i >= 0));
+  const rel = wordAt(text.slice(start + 1), HOLDER_END_WORDS);
+  let end = rel < 0 ? text.length : start + 1 + rel;
+  while (end > start && /[\s,;:\-–]/.test(text[end - 1]!)) end--;
+  return { start, end };
+}
+
+/**
+ * When an exception applies. A stated range, or one date "को"/"on" (that day only). Any other set of dates, such as
+ * a cited letter's date beside the permitted day, is AMBIGUOUS: no date is chosen.
+ */
+function exceptionDates(text: string): { from: Parsed<string>; to: Parsed<string> } {
+  const ds = findDates(text);
+  const none: Parsed<string> = { status: 'ABSENT', value: null, candidates: [], start: -1, end: -1 };
+  if (ds.length === 0) return { from: none, to: none };
+  const r = datesInSentence(text);
+  const used = [r.from, r.to].filter((p) => p.status !== 'ABSENT');
+  const d = ds[0]!;
+  if (ds.length === 1 && used.length) return r;
+  if (ds.length === 1 && (/^\s*(को|on)(?![a-z\u0900-\u0963\u0966-\u097F])/.test(text.slice(d.end, d.end + 6)) || /(?<![a-z])on\s*$/.test(text.slice(Math.max(0, d.start - 4), d.start)))) {
+    return { from: d, to: d };
+  }
+  if (ds.length === 2 && used.length === 2) return r;
+  const values = [...new Set(ds.flatMap((x) => (x.value !== null ? [x.value] : x.candidates)))];
+  const amb: Parsed<string> = { status: 'AMBIGUOUS', value: null, candidates: values, start: d.start, end: ds.at(-1)!.end };
+  return { from: amb, to: amb };
+}
+
 export function extractRules(ocr: OcrDocument): RuleExtraction {
   const t = new LaidOutText(ocr);
   const norm = t.norm;
-  const sents = sentences(norm);
+  const markerLine = t.lines.find((l) => isDistributionMarker(lineText(t, l)));
+  /** Start of the distribution (copy) list, or the end of the text when there is none. */
+  const distributionStart = markerLine?.start ?? norm.length;
+  // The title line ("आदेश", "ORDER") separates the letterhead from the body, which has no full stop between them.
+  const titleIndex = t.lines.slice(0, 10).findIndex((l) => TITLE_WORDS.some((w) => lineText(t, l).replace(/[\s:.\-–|।]+$/, '') === w));
+  const titleLine = titleIndex >= 0 ? t.lines[titleIndex] : undefined;
+  const bodyLine = titleIndex >= 0 ? t.lines[titleIndex + 1] : undefined;
+  const breaks = t.lines.filter((l) => LIST_ITEM.test(lineText(t, l)) || l === markerLine || l === titleLine || l === bodyLine).map((l) => l.start);
+  const sents = sentences(norm, breaks);
 
-  // Instructions: one per sentence that contains a class expression (BACKEND 5.3).
+  // Instructions: one per sentence that contains a class expression (BACKEND 5.3). Sentences in the distribution
+  // list are addressed to one office, and a permission for one named school is an exception: neither is a general
+  // instruction.
   const instructionSents: Span[] = [];
   const instructions: ExtractedInstruction[] = [];
+  // Exceptions (C12): kept wherever they are, the distribution list included, with their exact text and evidence.
+  // A sentence that states an exception is never also an instruction.
+  const exceptions: ExtractedException[] = [];
+  const exceptionSents = new Set<Span>();
   for (const s of sents) {
     const text = norm.slice(s.start, s.end);
+    const kind = exceptionKind(text);
+    if (!kind) continue;
+    exceptionSents.add(s);
+    const ls = t.linesFor(s);
+    const h = kind === 'NAMED_SCHOOL_PERMISSION' ? holderSpan(text) : null;
+    const holderText = h ? t.display.slice(s.start + h.start, s.start + h.end).trim() : '';
+    const times = parseTimes(text);
+    const { from, to } = exceptionDates(text);
+    exceptions.push({
+      exceptionId: `x${exceptions.length + 1}`,
+      kind,
+      text: t.display.slice(s.start, s.end).trim(),
+      page: ls[0]?.page ?? null,
+      lineIds: ls.map((l) => l.lineId),
+      inDistributionList: s.start >= distributionStart,
+      holder: h && holderText ? t.field({ status: 'FOUND', value: holderText, candidates: [], start: h.start, end: h.end }, s.start) : emptyField(),
+      openEndedScope: wordAt(text, OPEN_SCOPE_WORDS) >= 0,
+      scope: { classRange: t.field(parseClassRange(text), s.start), schoolCategories: t.field(parseSchoolCategories(text), s.start) },
+      conditions: {
+        effectiveFrom: t.field(from, s.start),
+        effectiveTo: t.field(to, s.start),
+        schoolStart: t.field(times.schoolStart, s.start),
+        schoolEnd: t.field(times.schoolEnd, s.start),
+      },
+    });
+  }
+  for (const s of sents) {
+    const text = norm.slice(s.start, s.end);
+    if (s.start >= distributionStart || exceptionSents.has(s)) continue;
     const cr = parseClassRange(text);
     if (cr.status === 'ABSENT') continue;
     instructionSents.push(s);
@@ -175,7 +341,14 @@ export function extractRules(ocr: OcrDocument): RuleExtraction {
     const after = norm.slice(d.end, Math.min(d.end + 30, line?.end ?? norm.length));
     return [...REFERENCE_WORDS, ...SUPERSESSION_WORDS].some((w) => findPhrase(before, w) >= 0) || SUPERSESSION_WORDS.some((w) => findPhrase(after, w) >= 0);
   };
-  const candidatesForIssue = allDates.filter((d) => !isEffectiveDate(d) && !isReferenceDate(d));
+  /** A website or portal publication date is never the order's issue date. */
+  const isPublicationDate = (d: (typeof allDates)[number]) => {
+    const line = t.lines.find((l) => l.start <= d.start && d.start < l.end);
+    const before = norm.slice(Math.max(line?.start ?? 0, d.start - 45), d.start);
+    const after = norm.slice(d.end, Math.min(d.end + 30, line?.end ?? norm.length));
+    return PUBLICATION_WORDS.some((w) => findPhrase(before, w) >= 0) || PUBLICATION_AFTER_WORDS.some((w) => findPhrase(after, w) >= 0);
+  };
+  const candidatesForIssue = allDates.filter((d) => !isEffectiveDate(d) && !isReferenceDate(d) && !isPublicationDate(d));
   const labelled = candidatesForIssue.filter((d) => ISSUE_DATE_LABELS.some((l) => findPhrase(norm.slice(Math.max(0, d.start - 14), d.start), l) >= 0));
   const headerEnd = t.lines[Math.min(4, t.lines.length - 1)]?.end ?? 0;
   const values = [...new Set(labelled.map((d) => d.value ?? d.candidates[0]!))];
@@ -193,10 +366,22 @@ export function extractRules(ocr: OcrDocument): RuleExtraction {
     issueDateStart = header.at(-1)?.start ?? -1;
   }
 
-  // Authority: the issuing office in the header, cross-checked with the last mention (signature block).
-  const hits = findAuthorities(norm);
-  const headerHit = hits.find((h) => h.start < headerEnd);
-  const lastHit = hits.at(-1);
+  // Authority: the issuing office in the letterhead, cross-checked with the signature block. Offices that are
+  // addressed ("... लखनऊ को अनुपालनार्थ", "... for information") or listed in the distribution list are recipients.
+  const allHits = findAuthorities(norm);
+  const hits = allHits.filter((h) => addressedEnd(norm, h.end) < 0);
+  const lineOf = (pos: number) => t.lines.find((l) => l.start <= pos && pos < l.end);
+  const onSignatureLine = (h: (typeof hits)[number]) => {
+    const l = lineOf(h.start);
+    return l !== undefined && isSignatureLine(lineText(t, l));
+  };
+  const eligible = hits.filter((h) => h.start < distributionStart || onSignatureLine(h));
+  const letterheadEnd = Math.max(headerEnd, titleLine?.start ?? 0);
+  const headerHit = eligible.find((h) => h.start < letterheadEnd);
+  // The signature is compared with the letterhead wherever it sits (a short page can fit both in the header window).
+  // Without a readable signature line, the last other mention is used, as in M1.
+  const others = eligible.filter((h) => h !== headerHit);
+  const lastHit = others.filter(onSignatureLine).at(-1) ?? others.at(-1);
   let issuerAuthority: ExtractedField<(typeof hits)[number]['authority']>;
   if (!headerHit && !lastHit) issuerAuthority = emptyField();
   else if (headerHit && lastHit && headerHit.authority !== lastHit.authority) {
@@ -225,7 +410,17 @@ export function extractRules(ocr: OcrDocument): RuleExtraction {
     orderNumber = { ...t.field({ status: 'FOUND', value: on.raw!, candidates: [], start: on.start, end: on.end }), status: 'ABSENT', value: null };
   } else orderNumber = emptyField();
 
-  const district = parseDistrict(norm);
+  // District (jurisdiction): read from the letterhead, the operative text (including a statement such as "जनपद
+  // लखनऊ के समस्त विद्यालयों") and the signature. The distribution list, apart from its signature lines, and offices
+  // the order is addressed to name recipients, not the district the order governs. Masked text keeps its offsets.
+  const notJurisdiction: Span[] = allHits.flatMap((h) => {
+    const end = addressedEnd(norm, h.end);
+    return end < 0 ? [] : [{ start: h.start, end }];
+  });
+  for (const l of t.lines) if (l.start >= distributionStart && !isSignatureLine(lineText(t, l))) notJurisdiction.push(l);
+  let districtText = norm;
+  for (const m of notJurisdiction) districtText = districtText.slice(0, m.start) + ' '.repeat(m.end - m.start) + districtText.slice(m.end);
+  const district = parseDistrict(districtText);
 
   const supersessionReferences = sents.flatMap((s) => {
     const text = norm.slice(s.start, s.end);
@@ -258,6 +453,7 @@ export function extractRules(ocr: OcrDocument): RuleExtraction {
       districtMentioned: t.field(district),
       instructions,
       supersessionReferences,
+      exceptions,
       signals: {
         multipleOrderBlocksSuspected: orderNumberLabels > 1,
         distinctIssueDatesFound: values.length,

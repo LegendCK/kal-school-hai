@@ -4,3 +4,7 @@ export * from './schemas.js';
 export * from './eligibility.js';
 export * from './dates.js';
 export * from './validate.js';
+export * from './text-quality.js';
+export * from './pdf-lines.js';
+export * from './document-limits.js';
+export * from './api.js';

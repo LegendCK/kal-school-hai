@@ -4,20 +4,22 @@
 
 ## 1. Account prerequisites (Milestone 0 checklist)
 
+Identifiers are `PRE-01`..`PRE-12` (renamed from `P-1`..`P-12` on 19 Dec 2026 so they no longer collide with the provenance tests `P-01`..`P-12` in [TESTING_STRATEGY.md](TESTING_STRATEGY.md) §5.4 or the access patterns `P-1`..`P-12` in [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md)). Except PRE-04 (local tool installation), every item is a console or live AWS operation that **the owner performs**; none of them has been done yet (status: [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md)).
+
 | # | Action | Why | Verified how |
 |---|---|---|---|
-| P-1 | **Choose the region** by running `scripts/verify-region.sh ap-south-1 ap-south-2` (audit §2.4) and record the decision | Region is a parameter, not a constant | Output saved in the team notes |
-| P-2 | If (and only if) `ap-south-2` is chosen: `aws account get-region-opt-status --region-name ap-south-2`, then enable it from Account settings (or `aws account enable-region --region-name ap-south-2`) and wait until `ENABLED` | Hyderabad is an opt-in Region, disabled by default; IAM data propagates only after enabling | Status `ENABLED` |
-| P-3 | MFA on the root user; use IAM Identity Center or an admin role for work | Hygiene | console |
-| P-4 | Install tools: AWS CLI v2, **SAM CLI ≥ 1.175.0**, Docker (for `sam local`), Node ≥ 24, `cfn-lint` | SAM supports `nodejs26.x` from the versions checked | `sam --version`, `docker ps` |
-| P-5 | Create the `SecureString` parameter `/ksh/<stage>/ip-hash-secret` (32 random bytes, base64) in the chosen region | IP hashing for rate limits | `aws ssm get-parameter --with-decryption` |
-| P-6 | Create the alerts SNS email subscription target (the template creates the topic; the subscription must be confirmed by email) | Alarm delivery | confirmation click |
-| P-7 | `scripts/create-budget.sh` (AWS Budgets API; **not** a template resource, because the CloudFormation resource type was reported unavailable in `ap-south-2`) | Spend alerts | Budget visible |
-| P-8 | Confirm the Lambda runtime label for `nodejs26.x` in the chosen region (record the console label); else deploy with `LambdaRuntime=nodejs24.x` | Preview runtimes have no SLA | `sam deploy` of the stack, `GET /v1/ready` shows `AWS_Lambda_nodejs26.x` |
-| P-9 | **OCR benchmark (M0.5b gate, TESTING §12c)**, then a smoke test on the deployed `ProcessFunction` | Default OCR must work on AWS | A sample image reaches `COMPLETE` with `ocrProvider: tesseract` |
-| P-10 | Record billing facts (plan, credits and expiry) | Cost model depends on them | Written note |
-| P-11 | **Only if enabling Textract:** confirm access in the chosen region with one CLI call | Optional, off by default | CLI call succeeds |
-| P-12 | **Only if enabling Bedrock:** enable model access; note the `in.`-prefixed inference-profile ID and price | Optional, off by default | `Converse` call succeeds |
+| PRE-01 | **Choose the region** by running `scripts/verify-region.sh ap-south-1 ap-south-2` (audit §2.4) and record the decision | Region is a parameter, not a constant | Output saved in the team notes |
+| PRE-02 | If (and only if) `ap-south-2` is chosen: `aws account get-region-opt-status --region-name ap-south-2`, then enable it from Account settings (or `aws account enable-region --region-name ap-south-2`) and wait until `ENABLED` | Hyderabad is an opt-in Region, disabled by default; IAM data propagates only after enabling | Status `ENABLED` |
+| PRE-03 | MFA on the root user; use IAM Identity Center or an admin role for work | Hygiene | console |
+| PRE-04 | Install tools: AWS CLI v2, **SAM CLI ≥ 1.175.0**, Docker (for `sam local`), Node ≥ 24, `cfn-lint` | SAM supports `nodejs26.x` from the versions checked | `sam --version`, `docker ps` |
+| PRE-05 | Create the `SecureString` parameter `/ksh/<stage>/ip-hash-secret` (32 random bytes, base64) in the chosen region | IP hashing for rate limits | `aws ssm get-parameter --with-decryption` |
+| PRE-06 | Create the alerts SNS email subscription target (the template creates the topic; the subscription must be confirmed by email) | Alarm delivery | confirmation click |
+| PRE-07 | `scripts/create-budget.sh` (AWS Budgets API; **not** a template resource, because the CloudFormation resource type was reported unavailable in `ap-south-2`) | Spend alerts | Budget visible |
+| PRE-08 | Confirm the Lambda runtime label for `nodejs26.x` in the chosen region (record the console label); else deploy with `LambdaRuntime=nodejs24.x` | Preview runtimes have no SLA | `sam deploy` of the stack, `GET /v1/ready` shows `AWS_Lambda_nodejs26.x` |
+| PRE-09 | **OCR benchmark (M0.5b gate, TESTING §12c)**, then a smoke test on the deployed `ProcessFunction` (needs the M3 provider and the M4 worker, so it is an M4 exit check, not M2) | Default OCR must work on AWS | A sample image reaches `COMPLETE` with `ocrProvider: tesseract` |
+| PRE-10 | Record billing facts (plan, credits and expiry) | Cost model depends on them | Written note |
+| PRE-11 | **Only if enabling Textract:** confirm access in the chosen region with one CLI call | Optional, off by default | CLI call succeeds |
+| PRE-12 | **Only if enabling Bedrock:** enable model access; note the `in.`-prefixed inference-profile ID and price | Optional, off by default | `Converse` call succeeds |
 
 ## 2. Environments and stacks
 
@@ -38,7 +40,7 @@ Both stacks live in the same account and the **same Indian region** (no multi-re
 | Runtime | Lambdas receive `AWS_REGION` from the platform; SDK clients are built with no explicit region |
 | Frontend | `/config.json` generated at deploy time contains `region` (display only) and `apiBase` (`/v1`) |
 | Lint | ESLint rule and a template test fail on the literals `ap-south-1` and `ap-south-2` outside docs and `samconfig.toml` |
-| Opt-in | If `ap-south-2` is used, P-2 must be done before `sam deploy` |
+| Opt-in | If `ap-south-2` is used, PRE-02 must be done before `sam deploy` |
 
 ## 4. Resource inventory (per stage `<s>`; every item is created by `template.yaml` unless noted)
 
@@ -60,7 +62,7 @@ Both stacks live in the same account and the **same Indian region** (no multi-re
 | `AlertsTopic` | `AWS::SNS::Topic` | `ksh-<s>-alerts` | Email subscription (parameter `AlertEmail`) |
 | Alarms (7) | `AWS::CloudWatch::Alarm` | see §10 | Action: `AlertsTopic` |
 | `FlagsParameter` | `AWS::SSM::Parameter` | `/ksh/<s>/flags` | JSON kill switches (§11.3) |
-| `/ksh/<s>/ip-hash-secret` | SSM `SecureString` | created manually (P-5) | read by the Lambdas |
+| `/ksh/<s>/ip-hash-secret` | SSM `SecureString` | created manually (PRE-05) | read by the Lambdas |
 | Monthly budget | **Not in the template** | `scripts/create-budget.sh` | AWS Budgets API (global service) |
 
 Not created: VPC, NAT gateway, WAF, Cognito, Step Functions, customer-managed KMS keys, X-Ray (rationale in [TECHNOLOGY_DECISIONS.md](TECHNOLOGY_DECISIONS.md) §8).
@@ -239,7 +241,7 @@ RPO ≤ 5 min for orders (PITR); verification data is disposable. RTO ≤ 30 min
 
 ### 11.3 Runtime flags (SSM `/ksh/<s>/flags`, 60 s cache)
 
-`{"pause": false, "bedrockEnabled": false, "dailyCap": 300, "retainUploads": false}`. `pause=true` blocks new uploads with 503 and keeps reads working. `retainUploads=true` keeps uploaded **sample** files until the 1-day lifecycle expiry instead of deleting them on completion; it exists only so the demo can show the S3 object (audit §7) and must be `false` for real users.
+`{"pause": false, "bedrockEnabled": false, "dailyCap": 300, "retainUploads": false}`. `pause=true` blocks new uploads with 503 and keeps reads working (M4 as built: `SERVICE_PAUSED` on uploads, verifications and corrections; reads and delete continue; queued jobs finish. Locally the flags are an injectable in-process source, `StaticFlags`; `KSH_PAUSE=1` starts the dev server paused. Only `pause` is acted on so far; the SSM adapter comes with deployment). `retainUploads=true` keeps uploaded **sample** files until the 1-day lifecycle expiry instead of deleting them on completion; it exists only so the demo can show the S3 object (audit §7) and must be `false` for real users.
 
 ## 12. Local development
 

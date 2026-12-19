@@ -1,5 +1,5 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import { isVerdictEligible, type IndexMeta, type OcrProviderId, type OfficialOrder, type ProcessingStatus, type VerificationRecord, type VerificationResult } from '@ksh/shared';
+import { isVerdictEligible, type IndexMeta, type OcrProviderId, type OfficialOrder, type ProcessingStatus, type Review, type VerificationRecord, type VerificationResult } from '@ksh/shared';
 import { contentHash, revKey } from '../canonical.js';
 import { ConditionFailed, type OpsRepository, type OrderRepository, type StoredOrder, type VerificationRepository } from '../ports.js';
 
@@ -198,6 +198,10 @@ export class DynamoVerificationRepository implements VerificationRepository {
     }
   }
 
+  async putReview(id: string, review: Review) {
+    await this.update(id, '#s = :done', { review, updatedAt: review.updatedAt }, { ':done': 'COMPLETE' });
+  }
+
   async delete(id: string) {
     await this.doc.send(new DeleteCommand({ TableName: this.table, Key: { pk: `VER#${id}`, sk: 'V' } }));
   }
@@ -225,6 +229,10 @@ export class DynamoOpsRepository implements OpsRepository {
   }
   incrementDaily(dateKey: string) {
     return this.bump(`CAP#${dateKey}`, 3 * 86_400);
+  }
+  async getDaily(dateKey: string): Promise<number> {
+    const r = await this.doc.send(new GetCommand({ TableName: this.table, Key: { pk: `CAP#${dateKey}`, sk: 'C' }, ConsistentRead: true }));
+    return Number(r.Item?.count ?? 0);
   }
 
   async audit(rec: Parameters<OpsRepository['audit']>[0]) {

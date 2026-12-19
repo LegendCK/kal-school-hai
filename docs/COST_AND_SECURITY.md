@@ -6,7 +6,7 @@
 
 1. **No paid third-party API is required or planned.** Third-party software is open source and runs locally or inside our own Lambda.
 2. **Paid AWS-side adapters are optional and ship disabled** (Textract, Bedrock). Disabled means: the flag is false, the code path is not constructed, and the SAM template does not grant the IAM actions (conditions `TextractOn`/`BedrockOn`) (CS-01, CS-04 in [TESTING_STRATEGY.md](TESTING_STRATEGY.md)).
-3. **Do not assume a Free account and a Paid account have the same service access or free-tier eligibility.** Record what this account actually shows (P-10 in [INFRASTRUCTURE_DEPLOYMENT.md](INFRASTRUCTURE_DEPLOYMENT.md)).
+3. **Do not assume a Free account and a Paid account have the same service access or free-tier eligibility.** Record what this account actually shows (PRE-10 in [INFRASTRUCTURE_DEPLOYMENT.md](INFRASTRUCTURE_DEPLOYMENT.md)).
 4. **Do not deploy or enable a paid service to make the architecture look complete.** Anything chargeable that is not needed for the core journey is documented here and left off.
 5. **Cap first, monitor second.** Hard limits (concurrency, quotas, timeouts, daily cap) bound spend; budgets and alarms only tell us.
 
@@ -38,7 +38,7 @@ Categories (as the brief requires us to distinguish):
 | **Amazon Bedrock** | Optional field locator | **CHARGEABLE** (CREDIT may apply) | Input/output tokens | **off** | Model, ID and price unverified |
 | WAF, Cognito, Step Functions, KMS customer keys, GuardDuty, X-Ray, Route 53/custom domain, ACM | Not used | CHARGEABLE | various | **not deployed** | Rejected in TECHNOLOGY_DECISIONS §8 |
 
-**Free-tier and credit statements to treat carefully.** The Textract free allowance (1,000 pages/month of Detect Document Text for new customers for 3 months) comes from the AWS pricing page and is an allowance for eligible accounts. A community report says Textract is not available on the AWS Free plan. AWS credits, where present, are temporary and are not a reason to leave a paid feature on. None of these facts is assumed for this account; P-10 records what the console shows.
+**Free-tier and credit statements to treat carefully.** The Textract free allowance (1,000 pages/month of Detect Document Text for new customers for 3 months) comes from the AWS pricing page and is an allowance for eligible accounts. A community report says Textract is not available on the AWS Free plan. AWS credits, where present, are temporary and are not a reason to leave a paid feature on. None of these facts is assumed for this account; INFRA PRE-10 records what the console shows.
 
 ## 3. Usage limits and safeguards against accidental high volume
 
@@ -78,7 +78,7 @@ Categories (as the brief requires us to distinguish):
 ### 3.4 Enabling an optional paid provider (procedure)
 
 1. A named teammate writes the reason, expected volume and the cap in the PR.
-2. Verify eligibility and price (P-1 or P-4) and record the screenshot/link.
+2. Verify eligibility and price (INFRA PRE-11 or PRE-12) and record the screenshot/link.
 3. Deploy with `EnableTextract=true` (or `EnableBedrock=true`), set `ENABLE_*=true`, and the provider variable; keep the daily cap.
 4. Run one sample; check Cost Explorer next day.
 5. Revert the flags after the demo unless the team agrees to keep it.

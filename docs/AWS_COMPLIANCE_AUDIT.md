@@ -41,7 +41,7 @@ AWS tools and services actually used: **AWS SAM CLI** (listed open-source tool) 
 
 ### 2.2 Decision (final, owner decision 19 Dec 2026)
 
-**Mumbai (`ap-south-1`) is used for the prototype and the demo.** Hyderabad stays a valid deployment parameter but no implementation time is spent deploying to both. Reasoning: **`ap-south-1` (Mumbai) is the default**, because on the evidence available it has no opt-in step, no unsupported resource types, and a documented Textract endpoint for the optional adapter. This is a decision from comparison, not an assumption that Mumbai is mandatory. **Switch to `ap-south-2` only if** `verify-region.sh` shows a blocking gap in Mumbai for a required service, or measured latency or price is materially better in Hyderabad, **and** the opt-in is done (P-2) before deployment. Never both.
+**Mumbai (`ap-south-1`) is used for the prototype and the demo.** Hyderabad stays a valid deployment parameter but no implementation time is spent deploying to both. Reasoning: **`ap-south-1` (Mumbai) is the default**, because on the evidence available it has no opt-in step, no unsupported resource types, and a documented Textract endpoint for the optional adapter. This is a decision from comparison, not an assumption that Mumbai is mandatory. **Switch to `ap-south-2` only if** `verify-region.sh` shows a blocking gap in Mumbai for a required service, or measured latency or price is materially better in Hyderabad, **and** the opt-in is done (INFRA PRE-02) before deployment. Never both.
 
 ### 2.3 Region configurability (checked in every document)
 
@@ -63,7 +63,7 @@ AWS tools and services actually used: **AWS SAM CLI** (listed open-source tool) 
 | Service available | `aws ssm get-parameter --name /aws/service/global-infrastructure/regions/<r>/services/<svc>` for `lambda`, `apigateway`, `dynamodb`, `s3`, `cloudformation`, `cloudwatch`, `sns`, `ssm` (and `textract`, `bedrock` for the optional rows) | Parameter exists |
 | Resource types | `cfn-lint template.yaml --regions <r>` | No `E3006` |
 | Runtime | Deploy a one-function probe stack with `Runtime: nodejs26.x` in `<r>`, invoke it, read `AWS_EXECUTION_ENV`, delete the stack | `AWS_Lambda_nodejs26.x`; console label (Preview/GA) recorded |
-| Price | `aws pricing get-products --region us-east-1 --service-code AWSLambda --filters Type=TERM_MATCH,Field=regionCode,Value=<r>` (also for DynamoDB, S3, API Gateway) | Per-unit prices written to the notes |
+| Price | `aws pricing get-products --region us-east-1 --service-code AWSLambda --filters Type=TERM_MATCH,Field=regionCode,Value=<r>` (also for DynamoDB, S3, API Gateway). **Review before use (19 Dec 2026):** this calls a Region other than the project Region; confirm whether the Price List API endpoint in `ap-south-1` can be used instead, or read prices from the public pricing pages. Owner-run only | Per-unit prices written to the notes |
 | Latency | 20 timed `curl -s -o /dev/null -w '%{time_total}\n'` calls to the region's `dynamodb.<r>.amazonaws.com` and, after the first deploy, to the API | Median and p95 recorded |
 
 The output is saved to `docs/evidence/region-decision.txt` and quoted in the write-up.
@@ -154,7 +154,7 @@ All flows run in the one chosen region; CloudFront is global. `<s>` = stage.
 | T-13 | `scripts/deploy-web.sh` (sync, config.json, invalidation) | script | M2 | R1 |
 | T-14 | `scripts/create-budget.sh` | script | M2 | R6 |
 | T-15 | Alarms, dashboard, SNS | template | M2 | R6 |
-| T-16 | `scripts/smoke.ts` implementing AWS-01..AWS-12 | script | M2, M7 | all |
+| T-16 | `scripts/smoke.ts` implementing AWS-01..AWS-12; reports checks whose capability is not deployed as SKIPPED, never as passed | script | M2 (script), checks gate M2-live/M4/M5 (§6), M7 | all |
 | T-17 | `events/`, `env.local.json`, `sam local` instructions | repo | M2 | R3 (local) |
 | T-18 | `retainUploads` flag | `services/api` | M4 | R8 |
 | T-19 | Demo rehearsal, capture evidence files, redact account IDs | `docs/evidence/` | M8 | R8 |
@@ -162,7 +162,9 @@ All flows run in the one chosen region; CloudFront is global. `<s>` = stage.
 
 ## 6. AWS-proof smoke (`npm run smoke -- --stage <s>`)
 
-Runs against the deployed CloudFront URL with no credentials unless noted. Any failure blocks promotion.
+Runs against the deployed CloudFront URL with no credentials unless noted. **The owner runs it**; agents and CI never do. Any failure blocks promotion.
+
+**When each check gates (revised 19 Dec 2026):** AWS-02, AWS-03 and AWS-12 at M2-live; AWS-04..AWS-11 with M4 (they need uploads, the worker, OCR, the IAM audit script and the budget); AWS-01 with M5 (it needs the web build). Before the recording, all twelve must pass. A check that cannot run yet is reported as **SKIPPED** with its reason and is never counted as passed.
 
 | ID | Check | Assertion |
 |---|---|---|
@@ -221,6 +223,7 @@ Preparation: set `retainUploads=true` for the recording only (so the upload obje
 | 3 | OCR feasibility benchmark gates the `process` memory size and the OCR-dependent part of M2 | [TESTING_STRATEGY.md](TESTING_STRATEGY.md) §12c; roadmap M0.5b. Frontend, database and engine work are not blocked |
 | 4 | Demo uses the Mumbai console | §7 |
 | 5 | Worker request id is the worker's own `context.awsRequestId`, persisted at worker start; the async-invoke acknowledgement id is never used | §4.3 steps 3, 3b, 9; AWS-07; BACKEND appendix; DATABASE addendum; OpenAPI description |
+| 6 | Local-first execution order: M3, M4 and M5 are built and tested locally first; M2 infrastructure follows, then **one owner-run `dev` deployment**. Agents never call AWS; the owner runs every live operation | [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) §3.1; §6 smoke split; M0/M0.5 not completed, so the region check and `nodejs26.x` label (INFRA PRE-08) are recorded at that first deployment. AWS Free-plan support for each service used is **not verified** |
 
 ## 9. Residual risks and open items
 

@@ -20,6 +20,8 @@ A parent uploads a photo or one-page PDF of a school circular, picks a class, sc
 | [TESTING_STRATEGY.md](TESTING_STRATEGY.md) | Test pyramid, **fixture matrix**, contract, cost, security tests | §5, §8, §12 |
 | [COST_AND_SECURITY.md](COST_AND_SECURITY.md) | Service classification, **limits**, threat model, cost estimate | §2, §3, §4, §5 |
 | [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) | Milestones M0..M8, cut order, submission checklist | §2, §3 |
+| [M3_0_PDF_PAGE_DESIGN.md](M3_0_PDF_PAGE_DESIGN.md) | Multi-page PDF reading: text layer per page, Tesseract for the rest, whole-document limits, affected contracts | §2–§6 |
+| [M3_REVIEW_FOLLOWUPS.md](M3_REVIEW_FOLLOWUPS.md) | Real samples vs corpus fixtures, human-review proposal, exceptions-field proposal (C12), district provenance, calibration plan | §1–§5 |
 | [AWS_COMPLIANCE_AUDIT.md](AWS_COMPLIANCE_AUDIT.md) | Winter Hacks "Build with AWS" audit: verdicts, **region comparison**, request flows, tasks T-01..T-20, checks AWS-01..AWS-12, **3-minute demo script** | §1, §2, §4, §6, §7 |
 
 ## 3. Binding decisions (read these first)
@@ -55,7 +57,7 @@ See BACKEND_SPECIFICATION §1. Workspaces: `packages/shared` (`@ksh/shared`), `p
 
 ## 6. Implementation sequence
 
-Each step names the document that specifies it and the test gate (TESTING §12).
+Each step names the document that specifies it and the test gate (TESTING §12). **The order of work was revised on 19 Dec 2026** (local-first: steps 7–9 before step 6, then one owner-run deployment); see [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) §3.1. Step numbers and milestone IDs are unchanged.
 
 | Step | Work | Spec | Gate |
 |---|---|---|---|
@@ -104,7 +106,7 @@ No item below blocks starting M0/M1.
 
 | # | Item | Type | Effect if wrong | Owner / when |
 |---|---|---|---|---|
-| UA-1 | `tesseract.js` 7.0.0 runs in the chosen Lambda runtime (arm64, bundled WASM and data, 2048 MB) | Unverified | Deployed OCR unavailable; demo falls back to samples plus local OCR | **M0.5b benchmark** (TESTING §12c), then M2 smoke (P-9) |
+| UA-1 | `tesseract.js` 7.0.0 runs in the chosen Lambda runtime (arm64, bundled WASM and data, 2048 MB) | Unverified | Deployed OCR unavailable; demo falls back to samples plus local OCR | **M0.5b benchmark** (TESTING §12c), then the deployed Tesseract smoke (INFRA PRE-09, M4 exit) |
 | UA-2 | Tesseract Hindi accuracy on real notice photos | Unmeasured | More `REVIEW_REQUIRED` results (safe); weaker demo | M0.3, M3 |
 | UA-3 | `nodejs26.x` deploys and runs in Mumbai (documented as supported) | Tier 1 documented, tier 2 local SAM build ok, tier 3 Mumbai deploy pending | `nodejs26.x` is primary (owner decision); switch to `nodejs24.x` via a parameter only on an actual build/deploy failure | M0.5 / M2 |
 | UA-4 | Account plan, credits and free-tier terms | Unknown | Cost model may differ | M0.1 |

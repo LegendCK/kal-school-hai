@@ -47,6 +47,9 @@ export const REASON_CODES = [
   'REVIEW_UNREADABLE_DOCUMENT',
   'REVIEW_UNSCORED_OCR_DISAGREEMENT',
   'REVIEW_SCHOOL_TYPE_NEEDED',
+  'REVIEW_EXCEPTION_UNRESOLVED',
+  'REVIEW_USER_ENTRY_CONFLICT',
+  'REVIEW_USER_ENTRY_UNCONFIRMED',
   'NOT_APPLICABLE_DISTRICT',
   'NOT_APPLICABLE_CLASS',
   'NOT_APPLICABLE_SCHOOL_CATEGORY',
@@ -65,6 +68,7 @@ export const WARNING_CODES = [
   'W_UPLOAD_COVERS_PART_OF_ORDER',
   'W_BOARD_SCOPE_NOT_CHECKED',
   'W_SCHOOL_CATEGORY_EXCEPTION_NOTED',
+  'W_USER_ENTERED_VALUE_USED',
 ] as const;
 export const WarningCode = z.enum(WARNING_CODES);
 export type WarningCode = z.infer<typeof WarningCode>;
@@ -73,8 +77,14 @@ export const INSTRUCTION_TYPES = ['CLOSED', 'REVISED_TIMING', 'ONLINE_PERMITTED'
 export const InstructionType = z.enum(INSTRUCTION_TYPES);
 export type InstructionType = z.infer<typeof InstructionType>;
 
-export const OCR_PROVIDERS = ['tesseract', 'fixture', 'textract', 'bedrock-vision'] as const;
+// `pdf-text`: every page came from the PDF's embedded text (M3-0 design C1). It is a document source, not an OCR
+// engine, so it is not a valid OCR_PROVIDER setting (config excludes it).
+export const OCR_PROVIDERS = ['tesseract', 'pdf-text', 'fixture', 'textract', 'bedrock-vision'] as const;
 export const OcrProviderId = z.enum(OCR_PROVIDERS);
+/** How one page was read (M3-0 design C2). */
+export const PAGE_SOURCES = ['TEXT_LAYER', 'OCR'] as const;
+export const PageSource = z.enum(PAGE_SOURCES);
+export type PageSource = z.infer<typeof PageSource>;
 export type OcrProviderId = z.infer<typeof OcrProviderId>;
 
 export const FAILURE_CODES = ['UNSUPPORTED_FILE', 'TOO_MANY_PAGES', 'OCR_UNAVAILABLE', 'STORAGE_ERROR', 'TIMEOUT', 'INTERNAL'] as const;
@@ -91,6 +101,8 @@ export const ERROR_CODES = [
   'FORBIDDEN',
   'ALREADY_EXISTS',
   'REVISION_MISMATCH',
+  /** Runtime flag `pause=true` (INFRA 11.3): new uploads, verifications and corrections are refused; reads continue. */
+  'SERVICE_PAUSED',
   'INTERNAL',
 ] as const;
 export const ErrorCode = z.enum(ERROR_CODES);
@@ -99,7 +111,8 @@ export const FIELD_STATUSES = ['FOUND', 'AMBIGUOUS', 'ABSENT'] as const;
 export const FieldStatus = z.enum(FIELD_STATUSES);
 export type FieldStatus = z.infer<typeof FieldStatus>;
 
-export const PARSED_BY = ['RULES', 'LLM_CONFIRMED_BY_RULES'] as const;
+/** HUMAN_ENTERED: a value typed by a person in assisted review (M4); never produced by extraction. */
+export const PARSED_BY = ['RULES', 'LLM_CONFIRMED_BY_RULES', 'HUMAN_ENTERED'] as const;
 export const ParsedBy = z.enum(PARSED_BY);
 
 export const DATE_STATUSES = ['STATED', 'NOT_STATED', 'UNKNOWN'] as const;
@@ -133,6 +146,8 @@ export const SourceVerificationMethod = z.enum(SOURCE_VERIFICATION_METHODS);
 
 export const EXCEPTION_SUBJECTS = ['WINTER_VACATION', 'TIMING', 'OTHER'] as const;
 export const EXCEPTION_EFFECTS = ['UNCHANGED', 'NOT_COVERED_BY_THIS_CLAUSE'] as const;
+/** Exceptions read from an uploaded order (contract C12): a one-school permission, a category left unchanged, or schools the order does not cover. */
+export const EXTRACTED_EXCEPTION_KINDS = ['NAMED_SCHOOL_PERMISSION', 'CATEGORY_UNCHANGED', 'NOT_COVERED'] as const;
 
 export const RULE_OUTCOMES = ['PASS', 'FAIL', 'SKIP', 'INFO'] as const;
 export const EVIDENCE_KINDS = ['UPLOAD_FIELD', 'OCR_LINE', 'OFFICIAL_ORDER_FIELD', 'OFFICIAL_SOURCE', 'RELATION', 'RULE'] as const;

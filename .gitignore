@@ -21,6 +21,9 @@ samconfig.local.toml
 
 # real official PDFs / photos placed by the owner for the OCR benchmark (not redistributed)
 scripts/bench-ocr/samples/real/
+# photos placed beside the synthetic test images by mistake (synthetic test images are PNG renders of reconstructed text)
+tests/m3/assets/*.jpg
+tests/m3/assets/*.jpeg
 tests/calibration/
 
 # OS / editor

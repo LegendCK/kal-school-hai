@@ -32,6 +32,7 @@ tags:
   - name: System
   - name: Uploads
   - name: Verifications
+  - name: Review
   - name: Orders
   - name: Admin
 security: []
@@ -88,20 +89,32 @@ paths:
     post:
       tags: [Uploads]
       operationId: requestUpload
-      summary: Request a presigned S3 POST for one circular
+      summary: Request upload targets for one circular and its page images
       description: |
         Rate limit: 10 requests per hour per client (hashed IP) and a global daily cap
         (`DAILY_CAPACITY_REACHED`). The returned POST policy makes S3 itself enforce the size and
-        content type. The server re-checks magic bytes later.
+        content type. The server re-checks size, SHA-256 and magic bytes when the verification is created.
+
+        Contract C5 (M3-0, built in M4): the request declares the original and, for a PDF, a PNG render
+        of each page that has no usable text layer. Each gets its own target. The M1 single-object form
+        (`{contentType, sizeBytes, sha256}`) is still accepted and means an original without renders.
+        On the local dev server the targets are `PUT` URLs on the server itself (`/local-uploads/...`)
+        that stand in for S3; deployed, they are presigned S3 POSTs.
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/UploadRequest' }
             example:
-              contentType: image/jpeg
-              sizeBytes: 482113
-              sha256: 3b2c0f9d6a1e4c5b8f7a6d5e4c3b2a190f8e7d6c5b4a39281706f5e4d3c2b1a0
+              original:
+                contentType: application/pdf
+                sizeBytes: 482113
+                sha256: 3b2c0f9d6a1e4c5b8f7a6d5e4c3b2a190f8e7d6c5b4a39281706f5e4d3c2b1a0
+                pageCount: 1
+              renders:
+                - page: 1
+                  sizeBytes: 912004
+                  sha256: 0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9
       responses:
         '201':
           description: Upload ticket
@@ -220,6 +233,54 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EvidenceBundle' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/NotReady' }
+  /v1/verifications/{verificationId}/corrections:
+    post:
+      tags: [Review]
+      operationId: addCorrection
+      summary: Type a critical field the document shows but OCR could not read (assisted review)
+      description: |
+        Stored as `USER_ENTERED` beside the unchanged OCR value and its evidence, with who typed it and
+        when. A later entry for the same field supersedes the earlier one; both stay in the history.
+        The entry is used only to find the saved official order to compare against. It is not used when
+        it contradicts a readable value (`REVIEW_USER_ENTRY_CONFLICT`, rule H-1). A definite assisted
+        result needs the document's own readable instruction to agree with that order (rule H-2);
+        otherwise `REVIEW_USER_ENTRY_UNCONFIRMED`. The OCR-only `result` never changes. Accepted once
+        the verification is `COMPLETE` with an extraction (409 before; also 409 for an unreadable
+        document). Rate-limited like uploads.
+      parameters:
+        - $ref: '#/components/parameters/VerificationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CorrectionRequest' }
+            example: { field: issueDate, value: '2026-12-17', enteredBy: Parent, note: Date is handwritten }
+      responses:
+        '201':
+          description: The review after this entry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReviewView' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/NotReady' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/CapacityReached' }
+  /v1/verifications/{verificationId}/review:
+    get:
+      tags: [Review]
+      operationId: getReview
+      summary: OCR, typed and source-verified values side by side, with the correction history
+      parameters:
+        - $ref: '#/components/parameters/VerificationId'
+      responses:
+        '200':
+          description: Review
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReviewView' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/NotReady' }
   /v1/districts/{districtCode}/orders:
@@ -502,7 +563,10 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     CapacityReached:
-      description: Daily capacity reached (`DAILY_CAPACITY_REACHED`)
+      description: |
+        New work refused: the daily verification cap is reached (`DAILY_CAPACITY_REACHED`), or new
+        uploads, verifications and corrections are paused by the runtime flag `pause=true`
+        (`SERVICE_PAUSED`). Reads keep working in both cases.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -553,6 +617,7 @@ components:
                 - FORBIDDEN
                 - ALREADY_EXISTS
                 - REVISION_MISMATCH
+                - SERVICE_PAUSED
                 - INTERNAL
             message: { type: string, description: Safe, human-readable. No stack traces or internal ids. }
             requestId: { type: string }
@@ -569,9 +634,9 @@ components:
       description: Non-sensitive facts that prove the request ran on AWS Lambda against AWS data stores. No account IDs, ARNs or secrets.
       required: [region, runtime, adapters, stage, requestId]
       properties:
-        region: { type: string, description: From AWS_REGION, examples: [ap-south-1] }
+        region: { type: [string, 'null'], description: 'From AWS_REGION. null on the local dev server (no region literal is ever substituted).', examples: [ap-south-1] }
         runtime: { type: string, description: From AWS_EXECUTION_ENV, examples: [AWS_Lambda_nodejs26.x] }
-        adapters: { type: string, enum: [aws], description: The deployed stack never runs in-memory adapters. }
+        adapters: { type: string, enum: [aws, memory], description: '`aws` when deployed (the deployed stack never runs in-memory adapters); `memory` only on the local dev server.' }
         stage: { type: string, enum: [dev, prod] }
         requestId: { type: string, description: The Lambda awsRequestId; also returned as header x-ksh-request-id. }
     Readiness:
@@ -640,6 +705,9 @@ components:
         - REVIEW_UNREADABLE_DOCUMENT
         - REVIEW_UNSCORED_OCR_DISAGREEMENT
         - REVIEW_SCHOOL_TYPE_NEEDED
+        - REVIEW_EXCEPTION_UNRESOLVED
+        - REVIEW_USER_ENTRY_CONFLICT
+        - REVIEW_USER_ENTRY_UNCONFIRMED
         - NOT_APPLICABLE_DISTRICT
         - NOT_APPLICABLE_CLASS
         - NOT_APPLICABLE_SCHOOL_CATEGORY
@@ -656,7 +724,8 @@ components:
         - W_UPLOAD_COVERS_PART_OF_ORDER
         - W_BOARD_SCOPE_NOT_CHECKED
         - W_SCHOOL_CATEGORY_EXCEPTION_NOTED
-    UploadRequest:
+        - W_USER_ENTERED_VALUE_USED
+    UploadOriginal:
       type: object
       required: [contentType, sizeBytes, sha256]
       additionalProperties: false
@@ -664,6 +733,40 @@ components:
         contentType: { type: string, enum: [image/jpeg, image/png, application/pdf] }
         sizeBytes: { type: integer, minimum: 1, maximum: 8388608 }
         sha256: { $ref: '#/components/schemas/Sha256' }
+        pageCount: { type: integer, minimum: 1, description: PDF only, as counted by the browser; the worker recounts. }
+    UploadRender:
+      type: object
+      required: [page, sizeBytes, sha256]
+      additionalProperties: false
+      properties:
+        page: { type: integer, minimum: 1 }
+        sizeBytes: { type: integer, minimum: 1 }
+        sha256: { $ref: '#/components/schemas/Sha256' }
+    UploadRequest:
+      description: The set form (C5), or the M1 single-object form, which means an original with no renders.
+      oneOf:
+        - type: object
+          required: [original]
+          additionalProperties: false
+          properties:
+            original: { $ref: '#/components/schemas/UploadOriginal' }
+            renders:
+              type: array
+              default: []
+              description: PNG renders of PDF pages without usable text; each page at most once; none for an image.
+              items: { $ref: '#/components/schemas/UploadRender' }
+        - $ref: '#/components/schemas/UploadOriginal'
+    UploadTarget:
+      type: object
+      required: [url, fields, method, maxBytes]
+      properties:
+        url: { type: string, format: uri }
+        fields:
+          type: object
+          additionalProperties: { type: string }
+          description: Form fields to send before the `file` part, in order (empty for a local PUT target).
+        method: { type: string, enum: [POST, PUT], description: 'POST: presigned S3 form. PUT: local dev server only.' }
+        maxBytes: { type: integer }
     UploadTicket:
       type: object
       required: [uploadId, url, fields, expiresAt, maxBytes]
@@ -674,8 +777,18 @@ components:
           type: object
           additionalProperties: { type: string }
           description: Form fields to send before the `file` part, in order.
+        method: { type: string, enum: [POST, PUT] }
         expiresAt: { type: string, format: date-time, description: Ticket valid for 10 minutes. }
         maxBytes: { type: integer }
+        renders:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/UploadTarget'
+              - type: object
+                required: [page]
+                properties:
+                  page: { type: integer, minimum: 1 }
     VerificationQuery:
       type: object
       required: [districtCode, classLevel, schoolCategory, targetDate]
@@ -727,7 +840,7 @@ components:
         sizeBytes: { type: integer }
         pages: { type: [integer, 'null'] }
         sha256: { $ref: '#/components/schemas/Sha256' }
-        ocrProvider: { type: [string, 'null'], enum: [tesseract, fixture, textract, bedrock-vision, null] }
+        ocrProvider: { type: [string, 'null'], enum: [tesseract, pdf-text, fixture, textract, bedrock-vision, null] }
         ocrMeanConfidence: { type: [number, 'null'], minimum: 0, maximum: 100 }
     ExtractedField:
       type: object
@@ -739,7 +852,7 @@ components:
         quote: { type: [string, 'null'], description: Verbatim OCR text. }
         page: { type: [integer, 'null'] }
         lineIds: { type: array, items: { type: string } }
-        parsedBy: { type: string, enum: [RULES, LLM_CONFIRMED_BY_RULES] }
+        parsedBy: { type: string, enum: [RULES, LLM_CONFIRMED_BY_RULES, HUMAN_ENTERED] }
         ocrConfidence: { type: [number, 'null'] }
     ExtractedInstruction:
       type: object
@@ -769,12 +882,40 @@ components:
               rawText: { type: string }
               referencedDate: { type: [string, 'null'] }
               referencedNumber: { type: [string, 'null'] }
+        exceptions:
+          type: array
+          description: Exceptions stated in the uploaded order (C12, additive). Absent in extractions made before engine-1.3.0; empty when none was found.
+          items: { $ref: '#/components/schemas/ExtractedException' }
         signals:
           type: object
           properties:
             multipleOrderBlocksSuspected: { type: boolean }
             distinctIssueDatesFound: { type: integer }
             languageDetected: { type: string, enum: [hi, en, mixed] }
+    ExtractedException:
+      type: object
+      required: [exceptionId, kind, text, page, lineIds, inDistributionList, holder, openEndedScope, scope, conditions]
+      properties:
+        exceptionId: { type: string, pattern: '^x[0-9]+$', examples: [x1] }
+        kind: { type: string, enum: [NAMED_SCHOOL_PERMISSION, CATEGORY_UNCHANGED, NOT_COVERED] }
+        text: { type: string, description: Display text of the whole sentence as read. }
+        page: { type: [integer, 'null'] }
+        lineIds: { type: array, items: { type: string } }
+        inDistributionList: { type: boolean }
+        holder: { $ref: '#/components/schemas/ExtractedField' }
+        openEndedScope: { type: boolean, description: 'The wording leaves the set of schools open ("अन्य", "आदि", "etc.").' }
+        scope:
+          type: object
+          properties:
+            classRange: { $ref: '#/components/schemas/ExtractedField' }
+            schoolCategories: { $ref: '#/components/schemas/ExtractedField' }
+        conditions:
+          type: object
+          properties:
+            effectiveFrom: { $ref: '#/components/schemas/ExtractedField' }
+            effectiveTo: { $ref: '#/components/schemas/ExtractedField' }
+            schoolStart: { $ref: '#/components/schemas/ExtractedField' }
+            schoolEnd: { $ref: '#/components/schemas/ExtractedField' }
     Extraction:
       type: object
       required: [method, fields]
@@ -876,6 +1017,7 @@ components:
         document: { $ref: '#/components/schemas/DocumentInfo' }
         extraction: { oneOf: [{ $ref: '#/components/schemas/Extraction' }, { type: 'null' }] }
         result: { oneOf: [{ $ref: '#/components/schemas/VerificationResult' }, { type: 'null' }] }
+        review: { oneOf: [{ $ref: '#/components/schemas/Review' }, { type: 'null' }], description: Assisted review; null until a correction is made. `result` stays the OCR-only result. }
         engineVersion: { type: string }
         processing:
           oneOf:
@@ -886,13 +1028,107 @@ components:
               properties:
                 region: { type: string }
                 runtime: { type: string }
-                ocrProvider: { type: string, enum: [tesseract, fixture, textract, bedrock-vision] }
+                ocrProvider: { type: string, enum: [tesseract, pdf-text, fixture, textract, bedrock-vision] }
                 lambdaRequestId: { type: string, description: The processing worker's own context.awsRequestId, persisted by the worker when it starts. Not the asynchronous-invoke acknowledgement id and not the public API request id. }
                 ocrCacheHit: { type: boolean }
                 durationMs: { type: integer }
         createdAt: { type: string, format: date-time }
         completedAt: { type: [string, 'null'], format: date-time }
         expiresAt: { type: string, format: date-time }
+    CorrectionRequest:
+      type: object
+      required: [field, value]
+      additionalProperties: false
+      properties:
+        field: { type: string, enum: [issueDate, orderNumber] }
+        value: { type: string, minLength: 1, maxLength: 60, description: 'issueDate: YYYY-MM-DD. orderNumber: as printed.' }
+        enteredBy: { type: [string, 'null'], maxLength: 80, description: Who typed it, as they describe themselves. }
+        note: { type: [string, 'null'], maxLength: 280 }
+    OcrSnapshot:
+      type: object
+      description: What the document showed for the field when the entry was made; never overwritten.
+      required: [status, value, candidates, quote, page, lineIds]
+      properties:
+        status: { type: string, enum: [FOUND, AMBIGUOUS, ABSENT] }
+        value: { type: [string, 'null'] }
+        candidates: { type: array, items: { type: string } }
+        quote: { type: [string, 'null'] }
+        page: { type: [integer, 'null'] }
+        lineIds: { type: array, items: { type: string } }
+    Correction:
+      type: object
+      required: [correctionId, field, value, origin, enteredBy, note, enteredAt, ocr, outcome, supersededBy]
+      properties:
+        correctionId: { type: string, pattern: '^cor_[0-9]+$' }
+        field: { type: string, enum: [issueDate, orderNumber] }
+        value: { type: string }
+        origin: { type: string, enum: [USER_ENTERED] }
+        enteredBy: { type: [string, 'null'] }
+        note: { type: [string, 'null'] }
+        enteredAt: { type: string, format: date-time }
+        ocr: { $ref: '#/components/schemas/OcrSnapshot' }
+        outcome:
+          type: string
+          enum: [USED, SAME_AS_DOCUMENT, CONFLICTS_WITH_DOCUMENT]
+          description: 'USED: fills a value OCR could not read. SAME_AS_DOCUMENT: equals the readable value. CONFLICTS_WITH_DOCUMENT: contradicts it (not used).'
+        supersededBy: { type: [string, 'null'], description: A later entry for the same field; history is kept. }
+    Review:
+      type: object
+      required: [corrections, assistedResult, updatedAt]
+      properties:
+        corrections: { type: array, items: { $ref: '#/components/schemas/Correction' } }
+        assistedResult:
+          oneOf: [{ $ref: '#/components/schemas/VerificationResult' }, { type: 'null' }]
+          description: The result with the active entries as lookup anchors (warning W_USER_ENTERED_VALUE_USED; trace H-0..H-2). Null when no entry is used.
+        updatedAt: { type: string, format: date-time }
+    ValueOrigin:
+      type: string
+      enum: [OCR_EXTRACTED, USER_ENTERED, SOURCE_VERIFIED]
+    ReviewView:
+      type: object
+      required: [verificationId, fields, corrections, result, assistedResult]
+      properties:
+        verificationId: { $ref: '#/components/schemas/VerificationId' }
+        fields:
+          type: array
+          items:
+            type: object
+            required: [field, ocr, userEntered, official]
+            properties:
+              field: { type: string, enum: [issueDate, orderNumber] }
+              ocr:
+                oneOf:
+                  - type: 'null'
+                  - allOf:
+                      - $ref: '#/components/schemas/OcrSnapshot'
+                      - type: object
+                        properties: { origin: { type: string, enum: [OCR_EXTRACTED] } }
+              userEntered:
+                oneOf:
+                  - type: 'null'
+                  - type: object
+                    required: [origin, correctionId, value, enteredBy, enteredAt, outcome]
+                    properties:
+                      origin: { type: string, enum: [USER_ENTERED] }
+                      correctionId: { type: string }
+                      value: { type: string }
+                      enteredBy: { type: [string, 'null'] }
+                      enteredAt: { type: string, format: date-time }
+                      outcome: { type: string, enum: [USED, SAME_AS_DOCUMENT, CONFLICTS_WITH_DOCUMENT] }
+              official:
+                oneOf:
+                  - type: 'null'
+                  - type: object
+                    description: From the matched saved order (assisted result first, else the OCR-only result).
+                    required: [origin, orderId, value, partial]
+                    properties:
+                      origin: { type: string, enum: [SOURCE_VERIFIED] }
+                      orderId: { type: string }
+                      value: { type: string }
+                      partial: { type: boolean }
+        corrections: { type: array, items: { $ref: '#/components/schemas/Correction' } }
+        result: { $ref: '#/components/schemas/VerificationResult' }
+        assistedResult: { oneOf: [{ $ref: '#/components/schemas/VerificationResult' }, { type: 'null' }] }
     EvidenceBundle:
       type: object
       required: [verificationId, evidence, trace]
@@ -914,8 +1150,8 @@ components:
               sourceId: { type: string }
               pageUrl: { type: string, format: uri }
               fileUrl: { type: [string, 'null'], format: uri }
-              retrievedAt: { type: string, format: date-time }
-              sha256: { $ref: '#/components/schemas/Sha256' }
+              retrievedAt: { type: [string, 'null'], format: date-time, description: null until our copy of the official file has been retrieved. }
+              sha256: { oneOf: [{ $ref: '#/components/schemas/Sha256' }, { type: 'null' }], description: null until our copy has been hashed. }
     OcrLine:
       type: object
       required: [lineId, text, confidence]
@@ -937,7 +1173,7 @@ components:
       type: object
       required: [provider, pages]
       properties:
-        provider: { type: string, enum: [tesseract, fixture, textract, bedrock-vision] }
+        provider: { type: string, enum: [tesseract, pdf-text, fixture, textract, bedrock-vision] }
         meanConfidence: { type: [number, 'null'] }
         pages:
           type: array
@@ -951,6 +1187,15 @@ components:
               lines:
                 type: array
                 items: { $ref: '#/components/schemas/OcrLine' }
+              source: { type: string, enum: [TEXT_LAYER, OCR], description: How the page was read (embedded PDF text or Tesseract OCR). }
+              quality:
+                type: object
+                description: Deterministic text-layer quality check for the page (M3-0 design section 3).
+                required: [usable, reasons]
+                properties:
+                  usable: { type: boolean }
+                  reasons: { type: array, items: { type: string } }
+              renderSha256: { $ref: '#/components/schemas/Sha256' }
     IndexStatus:
       type: object
       required: [districtCode, indexedAt, orderCount, verdictEligibleCount, isStale]

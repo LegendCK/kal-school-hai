@@ -2,7 +2,371 @@
 
 What has actually been run, with its output. A check is marked done only when a command in this file shows it passing. Specs describing a check do not count.
 
-Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** local tool verification · **(3)** actual AWS deployment. **Everything below is tier 2 or lower. Nothing has been deployed and no AWS API has been called.**
+Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** local tool verification · **(3)** actual AWS deployment. **Everything below is tier 2 or lower. Nothing has been deployed.** The only AWS API calls so far were four read-only environment checks run at the owner's request on 19 Dec 2026, before the local-only rule (listed under *Preparation*). Since then the project is **local-only**: agents make no AWS calls, and the owner runs every live operation.
+
+---
+
+## M4: local backend (branch `m4-backend`, from M3 closeout `8b34843`; not merged)
+
+### M4 exit-criteria review (19 Dec 2026)
+
+A read-only exit check of `5cabf2e` against the roadmap's M4 row and TESTING_STRATEGY 12 (row M4) found several mandatory criteria unmet, so the merge was refused. The owner approved the local remediation below. Commits are on `m4-backend`, local only and **not pushed**:
+
+- `2a4da69`: Ajv 8.20.0 dev dependency (JSON Schema 2020-12).
+- `06d713f`: pause flag, documented limits, single-use uploads, safe structured logging, source-link port; CS-06/08/10 and SEC-03/04/07/08 tests.
+- `2341ffc`: K-03 status matrix and K-04 sample validation, both driven by OpenAPI.
+- `e542c99`: dev server with real Tesseract.js reaches `COMPLETE`.
+
+| Criterion (source) | Status | Evidence |
+|---|---|---|
+| Handlers for endpoints 1-12 and 15, incl. `/ready`, `index-status` (roadmap) | Passed | K-03 matrix; `tests/m4/backend.test.ts` |
+| Endpoints 13-14 (roadmap: P1) | Passed (built early) | K-03 matrix |
+| Admin 16-20 (roadmap and API 2: P1) | **Deferred** | 20 `todo` statuses in K-03; not counted as covered |
+| `process` worker wiring, idempotency, limits (roadmap) | Passed | `backend.test.ts`, `limits-security.test.ts` |
+| Flags (roadmap) | Passed for `pause` | `tests/m4/flags.test.ts` (4). Other flag keys (INFRA 11.3) not acted on |
+| K-03 | Passed for the 17 P0 operations | `k03-status-matrix.test.ts`: 48 status cases + 3 structural checks, bodies schema-validated; 20 admin todos |
+| K-04 | Passed | `k04-examples.test.ts` (12): 6 marked samples, invalid-sample check, 4 OpenAPI request examples |
+| CS-06 (11th upload 429; 301st of the day refused) | Passed at the documented 10/h and 300/day | `limits-security.test.ts` (4 CS-06 tests) |
+| CS-08 (`pause=true`) | Passed | `flags.test.ts` |
+| CS-10 (no OCR text, file names, free text in logs) | Passed | `logging.test.ts` (3), sentinels + field allow-list; mutation "log raw path" -> 2 failed |
+| SEC-03, SEC-04, SEC-07, SEC-08 | Passed | `limits-security.test.ts` (8 SEC tests) |
+| Local worker run: sample image reaches `COMPLETE` on the dev server (roadmap) | Passed | `dev-server-tesseract.test.ts`: real HTTP, real Tesseract.js, synthetic Fixture A, MATCH |
+| INFRA PRE-09, AWS-04..AWS-11 (deployed, owner-run) | **Deferred** to the first owner-run deployment (roadmap 3.1, local-first order) | none: nothing deployed |
+
+**Behaviour fixed on the way, against existing docs:**
+- The rate counter was shared across routes; it is now per route, as API 1.1 says.
+- The daily cap counted upload tickets; it now counts created verifications.
+- An upload could start several verifications; API 3.3 says "unused".
+
+**Contract corrections found by K-03 and K-04:**
+- `DeploymentInfo` did not allow the local values (`region: null`, `adapters: memory`).
+- Evidence `officialSources.retrievedAt` and `sha256` must allow `null`: the corpus has no retrieved copies yet.
+- My `correctionId` pattern was malformed.
+- The `/ready` sample was incomplete JSON.
+
+**Additive contract change:** error code `SERVICE_PAUSED` (503), and a 503 response on corrections.
+
+**Validation (Node v26.15.1, on `e542c99`):**
+- tsc 0 errors;
+- `npx vitest run`: 34 files, 636 passed, 20 todo, 0 failed;
+- engine coverage 99.28 / 96.45 / 100 / 100 (M1 baseline 99.2 / 95.87 / 100 / 100 held);
+- `corpus:validate`: 0 errors, 0 warnings;
+- API coverage: `app.ts` 93.8 %, `worker.ts` 92.3 %, `review.ts` 96.7 % statements.
+
+Date: 2026-12-19 (IST). Local only: no AWS call, no deployment, no cloud resource. Everything runs on in-memory adapters with Tesseract.js; no AWS client is constructed.
+
+### Implemented
+
+- **Workflow** (`services/api/src/app.ts`, `pipeline/worker.ts`, `local.ts`): upload ticket (C5 set: original + PDF page renders) → upload → create verification (exact size, SHA-256 and magic-byte re-check; idempotent on `clientRequestId`) → queued job → M3 `readDocument` (text layer or Tesseract `eng+hin`) → `extractRules` + `groundAndMerge` (rules only) → `verify()` against the district's saved orders → result with evidence and trace persisted → status, result, OCR and evidence endpoints. BACKEND 9.1 has the step table.
+- **Endpoints served locally:** 1-15 of API_SPECIFICATION 2 (admin 16-20 not built), plus `POST …/corrections` and `GET …/review`. The local upload target `PUT /local-uploads/...` stands in for the S3 presigned POST. Rate limit per hashed client address (429 + `retry-after`); daily cap (503).
+- **Job lifecycle and errors:** `QUEUED → OCR_RUNNING → EXTRACTING → VERIFYING → COMPLETE`, every step a conditional transition.
+  - Not a real PDF/image, or outside the limits ⇒ `FAILED` (`UNSUPPORTED_FILE`/`TOO_MANY_PAGES`, not retryable).
+  - A page not read ⇒ `COMPLETE` + `REVIEW_UNREADABLE_DOCUMENT` (trace `COVERAGE`). A partial document is never verified.
+  - Storage outage ⇒ re-queued once, then `FAILED(STORAGE_ERROR)`, retryable. Any other error ⇒ `FAILED(INTERNAL)` at once, with a fixed message.
+  - Unfinished after 5 min ⇒ `FAILED(TIMEOUT)` on the next read; a late worker cannot overwrite it.
+  - A duplicate job is ignored.
+- **Human-assisted review** (BACKEND 6.11, rules H-0..H-2; owner decision 19 Dec 2026): typed `issueDate`/`orderNumber` stored as `USER_ENTERED` with `enteredBy`, `note`, time, an OCR snapshot and supersession history. Used only as a lookup anchor; a contradicting entry is not used (`REVIEW_USER_ENTRY_CONFLICT`); a definite assisted result needs the document's own instruction to agree with the saved order (else `REVIEW_USER_ENTRY_UNCONFIRMED`). The OCR-only `result` never changes; the assisted result is `review.assistedResult`.
+- **Exceptions:** upload exceptions are stored in `extraction.fields.exceptions` and decided by E-1. Exceptions recorded on official orders are now decided by the new rule E-2 (`engine-1.5.0`, commit `b58e036`): a material one that may cover the parent's school type ⇒ `REVIEW_EXCEPTION_UNRESOLVED`.
+- **Dev server** (`npm run dev:server`): the full API over node:http on 127.0.0.1 with Tesseract.js; `ADAPTERS=memory` and `OCR_PROVIDER=tesseract` are forced whatever the environment says.
+
+### Contract changes (additive, documented)
+
+- Shared enums: reason codes `REVIEW_USER_ENTRY_CONFLICT`, `REVIEW_USER_ENTRY_UNCONFIRMED`; warning `W_USER_ENTERED_VALUE_USED`; `parsedBy` `HUMAN_ENTERED` (only inside an assisted re-run). New zod: `CorrectionRequest`, `Correction`, `Review`, `OcrSnapshot`, `CORRECTABLE_FIELDS`, `CORRECTION_OUTCOMES`, `VALUE_ORIGINS`, upload set schemas (`packages/shared/src/api.ts`).
+- OpenAPI: C5 `UploadRequest` (set form; the M1 single form still accepted), `UploadTicket.method/renders`, `Verification.review`, the two review paths and their schemas. K-01 extended to the new enums; a new contract test checks that every `$ref` resolves.
+- DATABASE_SCHEMA: `review` attribute, `document.renderKeys/textChars/alnumRatio`, the upload item, S3 keys `uploads/<id>/original` and `uploads/<id>/p<N>.png`.
+- M3-0 C5 was marked "breaking (API not built yet)"; the old form is kept, so no client breaks.
+- Upload record TTL set to the documented 2 days.
+
+### Validation (portable Node v26.15.1)
+
+- `npx tsc -p tsconfig.json --noEmit`: 0 errors.
+- `npx vitest run`: 28 files, 552 tests passed, 0 failed. New: `tests/m4/backend.test.ts`, `tests/m4/review.test.ts`, and `tests/m4/tesseract-e2e.test.ts` (real Tesseract on the synthetic Fixture A image: MATCH). The dev-server test now runs a real HTTP upload.
+- Engine coverage (v8): 99.28 % statements, 96.45 % branches, 100 % functions, 100 % lines (baseline held). New API files: `app.ts` 91.6 % statements, `worker.ts` 90.4 %, `review.ts` 96.7 %.
+- `npm run corpus:validate`: 2 orders, 0 errors, 0 warnings.
+- Bugs the tests found and fixed:
+  - `CorrectionRequest` silently dropped unknown keys (`.strict()` inside an intersection); restructured.
+  - The worker retried non-transient errors, and stuck jobs were not timed out, both against BACKEND 9.
+  - The index-status notice contained a forbidden phrase.
+
+### Not done / limitations
+
+- AWS adapters for the new ports: S3 blob store and presigned POST, the upload repository, the async-invoke job queue, the Lambda/API Gateway handler adapter. DynamoDB `putReview` is code only and has never run against AWS.
+- Admin endpoints 16-20 are not built (P1, deferred). The source-file endpoint answers 200 only with a `SourceLinker` and a saved copy; locally there is neither, so it answers 404 (the 200 path is tested with an injected linker).
+- An OCR engine that fails to start shows as an unreadable page (`REVIEW_UNREADABLE_DOCUMENT`), not `FAILED(OCR_UNAVAILABLE)`.
+- Flags: only `pause` is acted on; the SSM flags adapter, `dailyCap` and `retainUploads` come with deployment.
+- No optimistic concurrency on corrections: two simultaneous entries for one verification can lose one. The in-memory idempotency key does not expire after 24 h. There is no OCR cache (`ocrCacheHit` is always false).
+- Corrections are anonymous (`enteredBy` is self-described). There is no reviewer authentication yet.
+- The UI for review is M5. Calibration thresholds stay provisional.
+
+---
+
+## M3: local OCR and multi-page document reading (branch `m3-ocr`, in progress)
+
+Date: 2026-12-19 (IST). Design: [docs/M3_0_PDF_PAGE_DESIGN.md](docs/M3_0_PDF_PAGE_DESIGN.md) (owner-directed M3-0). Local only: no AWS call, no deployment, no cloud resource. Not merged.
+
+### Implemented
+
+| Module | Where | Contract |
+|---|---|---|
+| Text-quality checks, PDF line builder, whole-document limits | `packages/shared/src/{text-quality,pdf-lines,document-limits}.ts` | none |
+| `pdf-text` provider id; page `source`, `quality`, `renderSha256` (optional) | zod `enums.ts`/`schemas.ts`, OpenAPI, API_SPECIFICATION (regenerated), DATABASE_SCHEMA | C1, C2 (additive) |
+| Worker PDF text reader, every page (`pdfjs-dist` 6.5.438 legacy, text only, no fonts, no XFA, no fetches) | `services/api/src/document/pdf-text.ts` | C7 |
+| PNG/JPEG header reader (magic bytes) | `services/api/src/document/image-header.ts` | none |
+| Tesseract.js 7.0.0 reader + `TesseractProvider` (bundled `eng`/`hin` LSTM data, no download, no cache, 60 s start-up and page timeouts) wired into the provider factory | `services/api/src/adapters/ocr/{tesseract,factory}.ts` | none |
+| Whole-document reading: limits before any OCR (CS-09), TEXT_LAYER/OCR per page, coverage rule, `OcrDocument` assembly | `services/api/src/document/assemble.ts` | C3, C9 |
+
+Engine, verdict rules, M1 tests and the corpus are unchanged (`git diff main -- packages/engine tests/golden tests/synthetic tests/contract corpus` is empty). C5, C6, C8, C10, C11 (upload set, config defaults, frontend, storage, endpoint 9) remain M4/M5.
+
+### Validation (portable Node v26.15.1, run from `C:\`)
+
+```
+npx tsc -p tsconfig.json --noEmit        -> exit 0
+npx vitest run                           -> Test Files 18 passed (18) | Tests 393 passed (393)   (at commit c291781; current figures below)
+  new: packages/shared/src/document-reading.test.ts 18, tests/m3/document.test.ts 14,
+       tests/m3/tesseract.test.ts 7, tests/m3/real-samples.test.ts 2 (skipped where the samples are absent)
+npm run corpus:validate                  -> 2 orders, 2 provenance supplements, 0 errors, 0 warnings
+```
+
+Mutation checks on the new safety logic (each applied, run on `tests/m3`, reverted; `diff` confirmed restored):
+
+```
+M1 remove the whole-document limit check            -> 1 failed | 20 passed
+M2 disable the pre-OCR coverage-gap check           -> 2 failed | 19 passed
+M3 Hindi as primary language (hin+eng)              -> 6 failed | 15 passed
+M4 provider always 'tesseract'                      -> 1 failed | 20 passed
+```
+
+### OCR findings
+
+Synthetic images (`tests/m3/assets`, reconstructed fixture text, clean renders): see design §10. With `hin+eng` Tesseract misreads Latin digits (`कक्षा 12` → `कक्षा 2` at line confidence 67, which passes the provisional field gate of 60); with `eng+hin` every digit is exact. **Owner decision (19 Dec 2026): default `eng+hin`, configurable through `TESSERACT_LANGS`** (validated at start-up, passed through the provider factory, recorded in `providerVersion`). Based on two real circulars and three synthetic pages only; re-evaluated in calibration.
+
+Owner's official circulars (19 Dec 2026; kept git-ignored in `scripts/bench-ocr/samples/real/`, not redistributed):
+
+| | circular1.png (DM, 17-12-2026, Fixture A's order) | circular2.jpg (DM, 10-01-2024, not in corpus) |
+|---|---|---|
+| Size, mean confidence (`eng+hin`) | 615 × 946 PNG, 82.4 | 700 × 1024 JPEG, 85.3 |
+| Printed body text | Read almost exactly | Read almost exactly |
+| Printed digits, `eng+hin` | Correct (`12`, `0522-…`) | Correct (`11`, `13`, `8`, `9`, `12`, `2024`) |
+| Printed digits, `hin+eng` | `12` → `t2` | `11` → `0`, `13` → `73`, `10:00` → `000` |
+| Separators in numbers | `09:30` → `0930` | `10:00` → `1000`, `13.01.2024` → `13012024` |
+| Handwritten पत्रांक / दिनांक | Not read | Not read |
+| Engine result as read | REVIEW_REQUIRED, `REVIEW_MISSING_ISSUE_DATE` | REVIEW_REQUIRED, `REVIEW_MISSING_ISSUE_DATE` |
+| With a typed date line injected (diagnostic only) | REVIEW_REQUIRED, `REVIEW_MISSING_INSTRUCTION` | REVIEW_REQUIRED, `REVIEW_MISSING_INSTRUCTION` |
+| Time per page (laptop) | ~2.0 s | ~3.7 s |
+
+What this showed (before the extractor changes below): OCR fails safe on both real orders (no wrong definite verdict), but no real circular got an answer. Causes, in order: (1) handwritten reference number and date; (2) the M1 rule extractor's patterns fit the reconstructed wording, not the real one ("प्री-प्राइमरी से 12 तक की कक्षाओं", a sentence wrapped over three lines), so no instruction is found even with a readable date and restored colons; (3) OCR drops `:` and `.` inside times and dates; (4) the extractor took the issuer of circular2 from the प्रतिलिपि copy list (`BSA_LUCKNOW`, the order is the DM's). Items 2 and 4 were then approved by the owner and fixed (next section).
+
+### Real-document compatibility: M1 extractor changes (owner-approved 19 Dec 2026)
+
+Changed: `packages/engine/src/normalize/{index,lexicon}.ts`, `packages/engine/src/extract-rules/index.ts` (rules in BACKEND 5.2 N-3/N-4/N-5/N-8/N-10 and 5.3). `verify`, `ground`, the corpus, every M1 test file and the `m1-pass` tag are unchanged; no M1 test expectation was edited.
+
+| Area | Change |
+|---|---|
+| Class ranges | `प्री-प्राइमरी`; `कक्षा-9`; level-first `1 से 8 तक की कक्षाएं`; `N तक की कक्षाओं` and `कक्षा-N तक` stay AMBIGUOUS (N-4); reversed/out-of-range not read |
+| Times | `0930 बजे` → 09:30 only with `बजे`/`वजे`/am/pm and a valid clock time; `अपराहन`; AFTER vs AT_OR_AFTER unchanged |
+| Categories | Longest phrase first with masking: `गैर सरकारी`/`प्राइवेट` → PRIVATE_RECOGNISED, not GOVERNMENT |
+| Instruction type | Negated closure/online (`अवकाश नहीं`, `not be closed`) → AMBIGUOUS |
+| Layout | Sentence breaks at the title line, numbered/bulleted items and the copy-list marker; copy-list sentences and named-school permissions are not general instructions |
+| Issue date | Website/portal publication dates excluded; unreadable dates stay ABSENT |
+| Order number | Abbreviation zeros (`ओ0एस0डी0`) are not digits; Latin OCR noise under a Hindi label → PARTIAL |
+| Issuer | Addressed and copy-list offices excluded; letterhead compared with the signature line; disagreement AMBIGUOUS; nothing eligible ABSENT |
+
+Regression tests written first and run against the unchanged extractor:
+
+```
+packages/engine/src/extract-rules/real-wording.test.ts (27 at the time)
+  before the fix: 19 failed | 8 passed   (the 8 are guards and negative cases that must not change)
+  after the fix:  29 passed (2 coverage cases added afterwards; one found a bug in the new "up to" form, fixed)
+tests/m3/real-style-engine.test.ts (end to end through verify)
+  before the fix: 4 failed | 1 passed (the negative guard)
+  after the fix:  5 passed
+```
+
+Mutation checks (each applied, full suite run, reverted; `cmp` confirmed restored):
+
+```
+A addressed offices count as issuer               -> 1 failed | 430 passed
+B publication date allowed as issue date          -> 1 failed | 430 passed
+C negation ignored                                -> 1 failed | 430 passed
+D OCR noise accepted as order number              -> 2 failed | 429 passed
+E colonless digits without बजे accepted as time   -> 1 failed | 430 passed
+F exceptions and copy list read as instructions   -> 1 failed | 430 passed
+G signature not compared with letterhead          -> 3 failed | 428 passed
+```
+
+Validation after the changes (portable Node v26.15.1, from `C:\`):
+
+```
+npx tsc -p tsconfig.json --noEmit     -> exit 0
+npx vitest run                        -> Test Files 21 passed (21) | Tests 431 passed (431)
+M1 suites only (golden, synthetic, contract, lint, dev-server, engine unit, adapters) -> 13 files, 339 passed
+npm run corpus:validate               -> 2 orders, 2 provenance supplements, 0 errors, 0 warnings
+Engine coverage (stmts/branch/funcs/lines): 99.28 / 96.23 / 100 / 100   (M1 recorded: 99.2 / 95.87 / 100 / 100)
+  extract-rules 100 / 94.76 / 100 / 100 (M1 94.26 branch) · normalize 99.37 / 96.84 / 100 / 100 (M1 95.18)
+  ground 100 / 98.41 (unchanged) · verify 98.79 / 96.22 (unchanged)
+All files: 92.56 / 88.99 / 90.9 / 94.58 (M1 recorded 91.6 / 88.18 / 89.13 / 93.64)
+```
+
+Calibration run on the owner's two circulars (local, `eng+hin`; samples stay git-ignored):
+
+| | circular1.png | circular2.jpg |
+|---|---|---|
+| OCR read correctly | Letterhead office, title, body text, `12`, signature office, copy list | Body text, all printed digits (`8`, `9`, `12`, `11`, `13`, `2024`), signature office, copy list |
+| OCR lost | Handwritten पत्रांक/दिनांक; colon of `09:30` | Letterhead banner; handwritten पत्रांक/दिनांक; separators in `10:00`, `03:00`, `13.01.2024`; `तेरह` → `तिरह` |
+| Issuer | DM_LUCKNOW (letterhead line, agrees with signature) | DM_LUCKNOW (signature line; copy-list BSA/DIOS excluded; was BSA_LUCKNOW) |
+| Instructions | 1: REVISED_TIMING, classes 0–12, ALL, AFTER 09:30 (matches corpus Fixture A's clause) | 1: CLOSED, classes AMBIGUOUS {0–8 or 1–8}, GOVERNMENT + PRIVATE_RECOGNISED, end date unknown; 2: REVISED_TIMING, classes 9–12, AT 10:00 to AT 15:00, categories unknown |
+| Kept out | — | Named-school permission (item 5 of the copy list) |
+| Unknown | Issue date, order number | Issue date, order number, effective dates |
+| Verdict and why | REVIEW_REQUIRED, `REVIEW_MISSING_ISSUE_DATE`: the engine needs the issue date to anchor the order, and a handwritten date is not inferred | REVIEW_REQUIRED, `REVIEW_MISSING_ISSUE_DATE` for the same reason (the order is also not in the corpus, and its class range is AMBIGUOUS) |
+
+Two documents are not a calibration: thresholds stay provisional and nothing here shows the extractor or OCR is calibrated.
+
+### M3 review follow-ups (19 Dec 2026)
+
+Details: [docs/M3_REVIEW_FOLLOWUPS.md](docs/M3_REVIEW_FOLLOWUPS.md).
+
+- **Sample identity:** `circular2.jpg` (DM Lucknow, 10-01-2024, handwritten ref. `20/ओ0एस0डी0/2024`) is **not** Fixture B (BSA Lucknow, `7544/2022-23`, 01-01-2023). It is in no corpus record. `circular1.png` is Fixture A's order by content; byte identity is unproven (an image, not the PDF; no fixture hash recorded). No fixture fact changed. Fixture B's "dm-order" listing slug: resolved by the owner, who confirmed from the original PDF's letterhead and signature that the issuer is the BSA Lucknow; Fixture B is unchanged, and a URL slug is never issuer evidence.
+- **Real-sample test:** `circular2.jpg` is now verified against an empty index, so it is never compared with Fixture B.
+- **District provenance (rule change):** web addresses and e-mails are no longer district evidence; the span is the whole word. `district.test.ts`: before the fix 7 failed | 1 passed; after, 9 passed (one AMBIGUOUS guard added for coverage). Mutation "web addresses not masked" -> 6 failed | 434 passed. On the real samples the district now comes from the order text (`लखनऊ` on the letterhead or signature line), no longer from `www.lucknow.nic.in`.
+- **Engine version:** `engine-1.0.0` → `engine-1.1.0`. BACKEND 6.1 requires a bump for any rule change; the M3 extractor commit had not done it.
+- **Jurisdiction (owner decision, rule change, `engine-1.2.0`):** the district is read from the letterhead, operative text and signature lines; the distribution list (except signature lines) and addressed offices are masked. Two districts remaining stay `AMBIGUOUS` (review). Tests first: 7 new extractor cases and 1 end-to-end case failed before the change; 2 guards and 1 end-to-end AMBIGUOUS case pass before and after. Mutations: copy list not masked -> 7 failed; addressed offices not masked -> 1 failed; signature lines in the list masked -> 1 failed.
+- **Exceptions (owner-approved C12, additive contract, `engine-1.3.0`):**
+  - Optional `ExtractedDocument.exceptions` with kinds `NAMED_SCHOOL_PERMISSION`, `CATEGORY_UNCHANGED` and `NOT_COVERED`.
+  - Each exception keeps its exact text, holder, scope, conditions, page, `lineIds` and whether it is in the distribution list.
+  - The field is in the shared zod schema, so G-4 keeps it.
+  - New rule E-1, evaluated only when the outcome would be MATCH:
+    - an exception whose own confidently read dates, classes or (closed, non-named-school) categories exclude the selection leaves MATCH unchanged;
+    - any other exception gives `REVIEW_REQUIRED` with the new reason code `REVIEW_EXCEPTION_UNRESOLVED`.
+  - An exception never yields CONFLICT, SUPERSEDED or NOT_APPLICABLE.
+  - `parishadiya` was added to the government words.
+  - Tests first: 16 of the first 22 new cases failed before; the 6 that passed were guards or verdict-unchanged cases. 28 cases now (6 added for mutation and coverage gaps).
+  - Mutations, all caught:
+    - every exception resolved: 6 failed;
+    - E-1 never reviews: 6 failed;
+    - OCR confidence ignored: 1 failed;
+    - named school resolved by category: 1 failed;
+    - open-ended wording ignored: 1 failed;
+    - exception sentences also instructions: 2 failed;
+    - extra dates ignored: 1 failed.
+  - Compatibility notes are in M3_REVIEW_FOLLOWUPS §3.
+- **Third real sample, `new_circular2.jpg`** (owner-supplied; local copy in the git-ignored `scripts/bench-ocr/samples/real/`, SHA-256 `196eccc3…4b5954`):
+  - What it is: a divisional Basic Education office letter (6th division, Lucknow, handwritten date 29-05-2023) on merging primary and upper-primary schools. It is not a closure or timing order.
+  - OCR mean confidence 87.4.
+  - Engine result, against both the corpus index and an empty index: REVIEW_REQUIRED (`REVIEW_MISSING_AUTHORITY`). The divisional office is not a known issuer, and the district BSA named only in the copy list was not taken as the issuer.
+  - Handwritten date: OCR misread `29-05-2023` as `29-05-2022` at line confidence 64, which is above the provisional field minimum. The extractor left the date `ABSENT`, because `दिनॉक` is not an issue-date label and the line is outside the header window.
+  - Extractor findings:
+    - a false REVISED_TIMING instruction for classes 1–8 (keyword `संचालित`);
+    - "षष्ठ मण्डल, लखनऊ" (a division) read as district Lucknow.
+  - The local real-sample test now covers it, asserting no issuer, no issue date and no definite verdict.
+- **M3 closeout (owner decision, `engine-1.4.0`):**
+  - `संचालित` is no longer a timing keyword by itself. A stated time still makes the sentence a timing instruction, and "ऑनलाइन संचालित" is now the online instruction rather than AMBIGUOUS.
+  - A city named as a division's headquarters ("षष्ठ मण्डल, लखनऊ", "लखनऊ मण्डल", "Lucknow Division") does not establish the district.
+  - Word boundaries in the new rules no longer treat the danda `।` as a letter. "षष्ठ मण्डल, लखनऊ।" failed this way on the real letter before the fix.
+  - Tests first: 9 new cases failed before (5 division, 1 division with district, 3 `संचालित`); the guards passed before and after. Real-sample test: `new_circular2.jpg` now has district `ABSENT` and no readable instruction type.
+  - `tests/m3/assets/*.jpg|*.jpeg` are git-ignored. The owner's original `new_circular2.jpg` there is kept, untouched; the identical calibration copy (same SHA-256) stays in `scripts/bench-ocr/samples/real/`.
+- **Review provenance:** the `OCR_EXTRACTED` / `USER_ENTERED` / `SOURCE_VERIFIED` distinction is kept as a requirement. All extracted data, exceptions included, is OCR-extracted, and no user-entry path exists yet.
+- **Still proposals, not implemented (at M3):** the human-review workflow (M3_REVIEW_FOLLOWUPS §2; implemented in M4, see above) and the calibration plan (≥ 30 documents, held-out set, zero false definite verdicts).
+
+Validation after these changes:
+
+```
+npx tsc -p tsconfig.json --noEmit     -> exit 0
+npx vitest run                        -> Test Files 24 passed (24) | Tests 481 passed (481)   (three real samples present locally)
+npm run corpus:validate               -> 2 orders, 2 provenance supplements, 0 errors, 0 warnings
+Engine coverage (stmts/branch/funcs/lines): 99.26 / 96.4 / 100 / 100   (M1 recorded: 99.2 / 95.87 / 100 / 100)
+```
+
+### Not done / limitations
+
+- Calibration (M3-7) of `OCR_MEAN_MIN_TESSERACT` / `OCR_FIELD_MIN_TESSERACT`: two real samples are not enough; thresholds stay provisional.
+- Handwritten reference numbers and dates are never read, so real orders like the two samples end in REVIEW until a reviewer or a typed copy supplies them.
+- Exceptions:
+  - Only three wordings are recognised: a one-school permission; a category with `यथावत`/`remain unchanged`; a category with `लागू नहीं`/`shall not apply`. circular2's council-school vacation sentence is not recognised.
+  - Curated `ClauseException`s are not matched with upload exceptions (R-7 stays informational).
+  - A `दिनांक`-labelled date inside an exception sentence still counts as an issue-date candidate, which can make the issue date AMBIGUOUS (review).
+- Division-level jurisdiction is not modelled: a division's city is ignored, so a division-wide letter has an unknown (`ABSENT`) district.
+- Dates written without separators (`13012024`) are not parsed; spelled-out Hindi numbers (`तेरह`) are not parsed.
+- An addressee other than the three known office titles is not recognised as addressed, so a district in it still counts (at worst `AMBIGUOUS`, review).
+- "Classes I to VIII" in a sans-serif font is read as "Classes | to VIII"; not corrected (evidence is never rewritten).
+- Browser side (PDF.js render, upload set) and the worker handler: M4/M5.
+- tesseract.js returns no worker handle until start-up finishes, so a start-up that hangs cannot be terminated, only abandoned after the timeout.
+- Vitest 5.1.2 still fails every file when run from a lowercase `c:\` working directory (pre-existing).
+
+---
+
+## Preparation for local-first work (branch `prep-local-first`)
+
+Date: 2026-12-19 (IST). Owner decision: **NO-GO for M2 as documented; local-first order** (ROADMAP §3.1): T1 safety guard → local tooling → M3 → M4 (local) → M5 (local) → M2 infrastructure and one owner-run deployment. No M3 feature work has started.
+
+### T1: fail-closed AWS guard (approved)
+
+| Change | Where |
+|---|---|
+| `ADAPTERS` defaults to `memory` (was `aws`). The SAM template must set `aws` explicitly; inside Lambda a missing value falls to `memory`, which is already refused | `services/api/src/config.ts` |
+| `ADAPTERS=aws` outside Lambda is refused unless the owner deliberately sets `KSH_ALLOW_LIVE_AWS=1` (exact value). Tests never set it | `services/api/src/config.ts` |
+| AWS SDK clients are built only in `adapters/aws/clients.ts`, which repeats the check (`LiveAwsRefused`); a static test rejects `new …Client(` anywhere else in application code | `services/api/src/adapters/aws/clients.ts` |
+| Every Vitest worker preloads `tests/setup/preload.mjs` (`execArgv --import`): AWS credential/profile variables removed, `AWS_CONFIG_FILE`/`AWS_SHARED_CREDENTIALS_FILE` pointed at a missing path (so the `aws login` profile is invisible), `AWS_EC2_METADATA_DISABLED=true`, and a socket tripwire that refuses any connection to `*.amazonaws.com`, `*.api.aws`, `*.aws.amazon.com` or metadata addresses before DNS. An attempt that no test declared fails the run as an unhandled error | `tests/setup/tripwire.mjs`, `preload.mjs`, `vitest.config.ts` |
+| 14 tests | `tests/safety/no-live-aws.test.ts` |
+
+Engine code, verdict rules, schemas and API contracts are unchanged. The positive opt-in path (`KSH_ALLOW_LIVE_AWS=1`) is deliberately **not exercised** by any test.
+
+**Mutation checks** (each applied, run, reverted; `cmp` confirmed the files restored):
+
+```
+M1 remove the ADAPTERS=aws-outside-Lambda rule      -> 2 failed | 13 passed
+M2 default ADAPTERS back to 'aws'                   -> 3 failed | 12 passed
+M3 remove the client-construction guard             -> 1 failed | 14 passed
+M4 preload does not install the tripwire            -> 3 failed | 11 passed
+M5 preload does not scrub the environment           -> 2 failed | 12 passed   (run with AWS_PROFILE=default)
+M6 a test opens an undeclared AWS connection and    -> "Unintended live AWS network request during local tests:
+   swallows the socket error                            sts.amazonaws.com" unhandled error, exit 1
+restored                                             -> 14 passed, exit 0
+```
+
+(M1-M3 were measured with 15 safety tests, before one test was removed: it connected to the IP literal 169.254.169.254, which cannot be pinned to localhost if the tripwire were missing. Metadata addresses remain covered by the host check and `AWS_EC2_METADATA_DISABLED`.) In every mutation run the AWS-bound test connections were pinned to localhost or used a non-existent region, so even an unguarded run sent nothing to AWS.
+
+**Windows note (existing issue, not caused by T1).** Vitest 5.1.2 fails every test file ("Cannot read properties of undefined (reading 'config')") when started from a working directory spelled with a lower-case drive letter (`c:\...`, as some VS Code terminals report). Unchanged `main` fails the same way from `c:\` and passes from `C:\`. Run tests from `C:\...` (e.g. `cd C:/Users/.../kal-school-hai` in Git Bash). All results below were run from `C:\`.
+
+### Validation (Node v26.15.1 / npm 11.21.3, from `C:\`)
+
+```
+ Test Files  14 passed (14)
+      Tests  342 passed (342)
+vitest_exit=0 tsc_exit=0
+2 orders, 2 provenance supplements, 0 errors, 0 warnings   (corpus:validate --stage prod)
+corpus_exit=0
+```
+
+342 = the 327 M1 tests (per-file counts unchanged) + 1 new forbidden-claims scan (it checks each source file, now including `clients.ts`) + 14 T1 safety tests. 0 skipped. All M1 accepted exceptions below remain open and unchanged.
+
+### Local toolchain (approved installs; versions in `docs/evidence/toolchain.txt`)
+
+| Tool | Version | How |
+|---|---|---|
+| Node (project validation) | **v26.15.1** / npm 11.21.3 | Official portable zip, SHA-256 matched `SHASUMS256.txt`; kept in a user folder outside PATH and put first on PATH per command. System Node v22.14.0 unchanged (the owner chooses whether to make 26 the default) |
+| SAM CLI | **1.175.0** | Installed by the owner with `pip install --user aws-sam-cli` (the GitHub MSI download ran at ~45 KB/s). Not on PATH; run with `SAM_CLI_TELEMETRY=0` |
+| cfn-lint | **1.64.0** (isolated venv) | The pinned version. aws-sam-cli pins its own cfn-lint, so the user-site copy is 1.58.0 and `sam validate --lint` uses that |
+| Docker | 29.5.3 | Unchanged |
+
+`sam validate --lint`, `cfn-lint … --regions ap-south-1` and `sam build`: **not run**, because no `template.yaml` exists until M2. **Environment issue (outside this project):** the pip install downgraded the shared Python package `watchdog` to 4.0.2, which conflicts with another tool installed on this machine. Recorded only; no further global Python changes were made.
+
+### AWS interaction log
+
+| When | What | Who | Result |
+|---|---|---|---|
+| 19 Dec, before the local-only rule, at the owner's request | `aws --version`; `aws sts get-caller-identity`; `aws configure get region`; `aws freetier get-account-plan-state`; two `aws agent-toolkit list-available-skills` attempts | agent | Read-only. Signed in with `aws login`; configured region `ap-south-1`; account plan **FREE** with credits. The toolkit listing failed (us-east-1 only; TLS reset). Account identifiers are not recorded here |
+| Since the local-only rule (this branch) | none | — | No AWS CLI, SDK, MCP or toolkit calls; no resources created, changed or deleted |
+
+**AWS Free-plan support for the services in the design is not verified.** M0 and M0.5 were **not completed** (ROADMAP §2 status note); the `nodejs26.x` label (PRE-08) moves to the first owner-run deployment.
+
+### Documentation corrections (owner-approved)
+
+- ROADMAP §2 status note (M0/M0.5 not done; benchmark JSON is synthetic), §3 M2 row split into **M2-local** and **M2-live**, `/ready` + `index-status` handlers and the deployed Tesseract smoke moved to M4, AWS-01 to M5, the reporting rule (skipped ≠ passed), new §3.1 revised execution order, addendum smoke split.
+- TESTING §4 (T1 safety net), §8 CS-05 (budget removed from the template assertion), §12 rows M2-M5, §12b smoke split and SKIPPED rule, §12c status (not passed).
+- INFRA §1: prerequisites renamed `PRE-01`..`PRE-12` (references updated in ROADMAP, AUDIT, COST, MASTER, TECHNOLOGY_DECISIONS); PRE-09 moved to the M4 exit.
+- TECHNOLOGY_DECISIONS TD-19: the owner's OCR decision restated (embedded PDF text where usable, else `tesseract.js` `hin+eng`), and the PDF native-text design recorded as **PENDING USER APPROVAL**; upload contract and `OcrProviderId` unchanged.
+- AUDIT §2.4 pricing-command review note, §5.2 T-16, §6 milestone split, §9a decision 6. BACKEND §8 `ADAPTERS` default and `KSH_ALLOW_LIVE_AWS`. MASTER §6 pointer to the revised order.
+- Not changed on purpose: `docs/CLAUDE_CODE_START_PROMPT.md` (the original brief, kept as written; its `aws sso login` wording is superseded by `aws login`), the MASTER §10 `cdk bootstrap` remark (stale, harmless; not in the approved list).
 
 ---
 
@@ -218,6 +582,6 @@ Fixtures A and B were copied verbatim by a script from DATABASE_SCHEMA 8.1/8.1b 
 
 ### Not verified (needs AWS or the user)
 
-- **M0.5 (needs you):** install the AWS CLI and SAM CLI, then sign in with `aws sso login` (or `aws configure`) in your own terminal. Never paste secrets into chat. Then run the region comparison and the `nodejs26.x` probe stack. Nothing has been created in AWS.
+- **M0.5 (owner-run, superseded by the local-first order):** the AWS CLI is now installed (2.44.5) and the owner signs in with `aws login` (not `aws sso login`). The region check and the `nodejs26.x` label are recorded at the first owner-run `dev` deployment. Nothing has been created in AWS.
 - **M0.5b (needs you):** put the two real Lucknow PDFs in `scripts/bench-ocr/samples/real/` with a `truth.json`. That folder is git-ignored and will not be committed.
-- `sam --version`, `sam validate`, `sam build`: SAM is not installed here. Not run.
+- `sam validate`, `sam build`: no `template.yaml` exists yet (M2). See *Local toolchain* above for the installed versions.
