@@ -167,6 +167,48 @@ export const Provenance = z.object({
   note: z.string().optional(),
 });
 
+/**
+ * A provenance supplement (corpus/provenance/<orderId>.json) traces material fields that the fixture's own
+ * provenance[] does not list, without editing the ground-truth fixture. Each citation names a committed file and
+ * text that must appear in it verbatim. derivation PARSER: the engine's parser re-derives the recorded value from a
+ * citation; READING: a human mapping, explained in `reading`. A field that cannot be traced is UNKNOWN with a
+ * limitation; it is never given an invented source.
+ */
+export const ProvenanceCitation = z.object({ doc: z.string().min(1), quote: z.string().min(3), locator: z.string().optional() }).strict();
+export const ProvenanceSupplementEntry = z
+  .object({
+    field: DiffField,
+    basis: z.literal('OWNER_PREVERIFIED'),
+    ocrConfidence: z.null(),
+    status: z.enum(['TRACED_TO_OWNER_BRIEF', 'UNKNOWN']),
+    derivation: z.enum(['PARSER', 'READING']).nullable(),
+    citations: z.array(ProvenanceCitation),
+    reading: z.string().nullable(),
+    limitation: z.string().nullable(),
+  })
+  .strict()
+  .superRefine((e, ctx) => {
+    if (e.status === 'TRACED_TO_OWNER_BRIEF') {
+      if (e.citations.length === 0) ctx.addIssue({ code: 'custom', message: 'a traced field needs at least one citation' });
+      if (!e.derivation) ctx.addIssue({ code: 'custom', message: 'a traced field needs a derivation' });
+      if (e.derivation === 'READING' && (e.reading ?? '').length < 30) ctx.addIssue({ code: 'custom', message: 'READING needs an explanation of at least 30 characters' });
+    } else {
+      if (e.derivation !== null || e.citations.length) ctx.addIssue({ code: 'custom', message: 'an UNKNOWN field has no citation or derivation' });
+      if ((e.limitation ?? '').length < 30) ctx.addIssue({ code: 'custom', message: 'an UNKNOWN field needs a documented limitation' });
+    }
+  });
+export const ProvenanceSupplement = z
+  .object({
+    schemaVersion: z.literal('1'),
+    orderId: OrderId,
+    sourceDocumentChecked: z.boolean(),
+    note: z.string(),
+    entries: z.array(ProvenanceSupplementEntry),
+    limitations: z.array(z.string().min(10)),
+  })
+  .strict();
+export type ProvenanceSupplement = z.infer<typeof ProvenanceSupplement>;
+
 export const Curation = z.object({
   enteredBy: z.string().min(1),
   enteredAt: z.string(),

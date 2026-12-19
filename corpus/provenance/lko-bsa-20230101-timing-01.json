@@ -1,0 +1,77 @@
+{
+  "schemaVersion": "1",
+  "orderId": "lko-bsa-20230101-timing-01",
+  "sourceDocumentChecked": false,
+  "note": "Supplements the provenance[] of FIXTURE_B for material fields it does not list. The fixture file is ground truth and is not edited. Every citation is text in a committed file of this repository: the owner's pre-verified brief (docs/) or the wording the fixture itself transcribed from the document. The original PDF was not re-opened for this supplement.",
+  "entries": [
+    {
+      "field": "classRange",
+      "basis": "OWNER_PREVERIFIED",
+      "ocrConfidence": null,
+      "status": "TRACED_TO_OWNER_BRIEF",
+      "derivation": "PARSER",
+      "citations": [
+        { "doc": "docs/CLAUDE_CODE_START_PROMPT.md", "quote": "classes 1 to 8, aided and recognised schools", "locator": "rule 1, Fixture B" },
+        { "doc": "docs/MASTER_IMPLEMENTATION_PLAN.md", "quote": "Classes 1–8, aided and recognised schools, all boards", "locator": "section 4, Scope row" },
+        { "doc": "docs/DATABASE_SCHEMA.md", "quote": "a **temporary timing change** for Classes 1 to 8 in aided and recognised schools", "locator": "section 8.1b, Reading" }
+      ],
+      "reading": null,
+      "limitation": "The verbatim class wording of the original PDF is not held in the repository; the value is traced to the owner's pre-verified brief, not to the PDF text."
+    },
+    {
+      "field": "schoolCategories",
+      "basis": "OWNER_PREVERIFIED",
+      "ocrConfidence": null,
+      "status": "TRACED_TO_OWNER_BRIEF",
+      "derivation": "PARSER",
+      "citations": [
+        { "doc": "docs/CLAUDE_CODE_START_PROMPT.md", "quote": "classes 1 to 8, aided and recognised schools", "locator": "rule 1, Fixture B" },
+        { "doc": "corpus/orders/lko-bsa-20230101-timing-01.json", "quote": "Aided and recognised schools of all boards", "locator": "clauses[0].schoolScopeWording" }
+      ],
+      "reading": null,
+      "limitation": "Mapping 'aided and recognised' to AIDED + PRIVATE_RECOGNISED is a curator reading pending owner confirmation (MASTER UA-7); the order's own wording is shown to users."
+    },
+    {
+      "field": "instructionType",
+      "basis": "OWNER_PREVERIFIED",
+      "ocrConfidence": null,
+      "status": "TRACED_TO_OWNER_BRIEF",
+      "derivation": "PARSER",
+      "citations": [
+        { "doc": "docs/MASTER_IMPLEMENTATION_PLAN.md", "quote": "Temporary timing change, not a closure", "locator": "section 4, Nature row" },
+        { "doc": "docs/DATABASE_SCHEMA.md", "quote": "a **temporary timing change** for Classes 1 to 8", "locator": "section 8.1b, Reading" }
+      ],
+      "reading": null,
+      "limitation": null
+    },
+    {
+      "field": "issueDate",
+      "basis": "OWNER_PREVERIFIED",
+      "ocrConfidence": null,
+      "status": "TRACED_TO_OWNER_BRIEF",
+      "derivation": "PARSER",
+      "citations": [
+        { "doc": "docs/MASTER_IMPLEMENTATION_PLAN.md", "quote": "B: Basic Education Officer, 1 Jan 2023", "locator": "section 4, table header" }
+      ],
+      "reading": null,
+      "limitation": null
+    },
+    {
+      "field": "issuerAuthority",
+      "basis": "OWNER_PREVERIFIED",
+      "ocrConfidence": null,
+      "status": "TRACED_TO_OWNER_BRIEF",
+      "derivation": "PARSER",
+      "citations": [
+        { "doc": "docs/MASTER_IMPLEMENTATION_PLAN.md", "quote": "B: Basic Education Officer, 1 Jan 2023", "locator": "section 4, table header" },
+        { "doc": "corpus/orders/lko-bsa-20230101-timing-01.json", "quote": "Office of the Basic Education Officer, Lucknow", "locator": "issuingOfficeText" }
+      ],
+      "reading": null,
+      "limitation": null
+    }
+  ],
+  "limitations": [
+    "No verbatim quote from the original PDF is held: clauses[0].sourceQuote is null in the fixture, and this supplement cites the owner's brief instead of the document.",
+    "sourceDocumentChecked is false: the traced values are the owner's pre-verified reading; they become document-checked only when an operator records a quote from the original file (M2/M5 curation)."
+  ]
+}

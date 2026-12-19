@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { istDate, validateCorpus } from '@ksh/shared';
+import { ProvenanceSupplement, istDate, validateCorpus } from '@ksh/shared';
 
 const root = join(import.meta.dirname, '..');
 const stageArg = process.argv.indexOf('--stage');
@@ -26,9 +26,33 @@ for (const r of records) {
   }
 }
 
+// Provenance supplements (corpus/provenance/<orderId>.json): valid schema, a known order, verbatim citations.
+const provDir = join(root, 'corpus/provenance');
+const supplements = existsSync(provDir) ? readdirSync(provDir).filter((f) => f.endsWith('.json')) : [];
+for (const f of supplements) {
+  const parsed = ProvenanceSupplement.safeParse(JSON.parse(readFileSync(join(provDir, f), 'utf8')));
+  if (!parsed.success) {
+    report.issues.push({ orderId: f, level: 'error', message: `provenance supplement invalid: ${parsed.error.issues.map((i) => i.message).join('; ')}` });
+    continue;
+  }
+  const sup = parsed.data;
+  if (`${sup.orderId}.json` !== f || !records.some((r) => r.orderId === sup.orderId)) {
+    report.issues.push({ orderId: sup.orderId, level: 'error', message: `provenance supplement ${f} names no order in the corpus` });
+  }
+  for (const e of sup.entries) {
+    for (const c of e.citations) {
+      const p = join(root, c.doc);
+      if (!existsSync(p) || !readFileSync(p, 'utf8').includes(c.quote)) {
+        report.issues.push({ orderId: sup.orderId, level: 'error', message: `provenance ${e.field}: quote not found in ${c.doc}` });
+      }
+    }
+    if (e.status === 'UNKNOWN') report.issues.push({ orderId: sup.orderId, level: 'warning', message: `provenance ${e.field} is UNKNOWN: ${e.limitation}` });
+  }
+}
+
 for (const i of report.issues) console.log(`${i.level.toUpperCase()} ${i.orderId}: ${i.message}`);
 console.log(`\nEligibility report (stage ${stage}):`);
 for (const e of report.eligibility) console.log(`  ${e.eligible ? 'ELIGIBLE  ' : 'NOT ELIGIBLE'} ${e.orderId}${e.problems.length ? ` (${e.problems.join('; ')})` : ''}`);
 const errors = report.issues.filter((i) => i.level === 'error').length;
-console.log(`\n${records.length} orders, ${errors} errors, ${report.issues.length - errors} warnings`);
+console.log(`\n${records.length} orders, ${supplements.length} provenance supplements, ${errors} errors, ${report.issues.length - errors} warnings`);
 process.exit(errors ? 1 : 0);
