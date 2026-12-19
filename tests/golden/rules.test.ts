@@ -306,3 +306,67 @@ describe('properties (fast-check)', () => {
     );
   });
 });
+
+describe('remaining rule paths', () => {
+  it('an index record that fails validation is ignored and traced, never trusted', () => {
+    const broken = { ...A(), orderId: 'NOT A VALID ID' } as unknown as OfficialOrder;
+    const r = run(uploadFrom(A()), qa, { orders: [A(), broken] });
+    expect(r.verdict).toBe('MATCH');
+    expect(r.trace.some((t) => t.ruleId === 'INDEX' && t.outcome === 'INFO')).toBe(true);
+  });
+  it('withdrawn orders are ignored entirely', () => {
+    const r = run(uploadFrom(A()), qa, { orders: [{ ...A(), status: 'WITHDRAWN' }] });
+    expect(r.verdict).toBe('UNVERIFIED');
+    expect(r.leadOrderIds).toEqual([]);
+  });
+  it('G-8 a dropped top-level field that nothing replaced -> REVIEW_UNGROUNDED_VALUE; a replaced one passes', () => {
+    expect(run(uploadFrom(A()), qa, { dropped: [{ field: 'orderNumber', reason: 'QUOTE_NOT_IN_OCR' }] }).reasonCodes).toEqual(['REVIEW_UNGROUNDED_VALUE']);
+    expect(run(uploadFrom(A()), qa, { dropped: [{ field: 'issueDate', reason: 'QUOTE_NOT_IN_OCR' }] }).verdict).toBe('MATCH');
+    expect(run(uploadFrom(A()), qa, { dropped: [{ field: 'instructions[5].schoolStart', reason: 'QUOTE_NOT_IN_OCR' }] }).reasonCodes).toEqual(['REVIEW_UNGROUNDED_VALUE']);
+  });
+  it('C-1 a saved order without a reference number does not compare one', () => {
+    const plain = syn('syn-lko-dm-20261217-timing-02', '2026-12-17');
+    const u = uploadFrom(plain);
+    u.orderNumber = found('SYN/99');
+    const r = run(u, qa, { orders: [plain] });
+    expect(r.verdict).toBe('MATCH');
+    expect(r.trace.some((t) => t.ruleId === 'C-1' && t.outcome === 'SKIP')).toBe(true);
+  });
+  it('REVOKES applies only from the revoking order\'s issue date', () => {
+    const old = syn('syn-lko-dm-20251217-timing-01', '2025-12-17');
+    const revoker = syn('syn-lko-dm-20261217-revoke-01', '2026-12-17', { relations: [rel('REVOKES', 'syn-lko-dm-20251217-timing-01')] }, { classRange: { lo: 12, hi: 12 } });
+    expect(run(uploadFrom(old), q(3, 'GOVERNMENT', '2026-12-10'), { orders: [old, revoker], today: '2026-12-19' }).verdict).toBe('MATCH');
+    expect(run(uploadFrom(old), q(3, 'GOVERNMENT', '2026-12-17'), { orders: [old, revoker], today: '2026-12-19' }).verdict).toBe('SUPERSEDED');
+  });
+});
+
+describe('relation scope and R-4 limits (synthetic)', () => {
+  const OLD = 'syn-lko-dm-20251217-timing-01';
+  const old = () => syn(OLD, '2025-12-17');
+  it('a relation scoped to a date window shadows only inside that window (inclusive)', () => {
+    const newer = syn('syn-lko-dm-20261217-timing-01', '2026-12-17', { relations: [rel('AMENDS', OLD, 'CURATOR_INFERENCE', { from: '2026-12-18', to: '2026-12-24' })] });
+    const at = (d: string) => run(uploadFrom(old()), q(3, 'GOVERNMENT', d), { orders: [old(), newer], today: '2026-12-30' }).verdict;
+    expect([at('2026-12-17'), at('2026-12-18'), at('2026-12-24'), at('2026-12-25')]).toEqual(['MATCH', 'SUPERSEDED', 'SUPERSEDED', 'MATCH']);
+  });
+  it('EXTENDS has no effect when the extending order does not cover the asked class', () => {
+    const ended = syn('syn-lko-dm-20251201-timing-01', '2025-12-01', {}, { effectiveFrom: '2025-12-02', effectiveFromStatus: 'STATED', effectiveTo: '2025-12-10', effectiveToStatus: 'STATED' });
+    const ext = syn('syn-lko-dm-20251210-timing-01', '2025-12-10', { relations: [rel('EXTENDS', 'syn-lko-dm-20251201-timing-01')] }, { classRange: { lo: 9, hi: 12 } });
+    const r = run(uploadFrom(ended), q(3, 'AIDED', '2025-12-15'), { orders: [ended, ext], today: '2025-12-15' });
+    expect(r.verdict).not.toBe('SUPERSEDED');
+    expect(r.trace.some((t) => t.ruleId === 'R-4')).toBe(false);
+  });
+  it('EXTENDS of an open-ended order never shadows it', () => {
+    const ext = syn('syn-lko-dm-20261217-timing-01', '2026-12-17', { relations: [rel('EXTENDS', OLD)] });
+    const r = run(uploadFrom(old()), q(3, 'GOVERNMENT', '2026-12-19'), { orders: [old(), ext] });
+    expect(r.verdict).toBe('MATCH');
+  });
+  it('a successor covering only some school types does not supersede when the type is NOT_SURE (R-3 + G-10)', () => {
+    const newer = syn('syn-lko-dm-20261217-timing-01', '2026-12-17', { relations: [rel('SUPERSEDES', OLD)] }, { schoolCategories: ['GOVERNMENT'] });
+    const r = run(uploadFrom(old()), q(3, 'NOT_SURE', '2026-12-19'), { orders: [old(), newer] });
+    expect(r.verdict).toBe('REVIEW_REQUIRED');
+    expect(r.reasonCodes).toEqual(['REVIEW_SCHOOL_TYPE_NEEDED']);
+    // With the type given, the answer is definite either way.
+    expect(run(uploadFrom(old()), q(3, 'GOVERNMENT', '2026-12-19'), { orders: [old(), newer] }).verdict).toBe('SUPERSEDED');
+    expect(run(uploadFrom(old()), q(3, 'AIDED', '2026-12-19'), { orders: [old(), newer] }).verdict).toBe('MATCH');
+  });
+});

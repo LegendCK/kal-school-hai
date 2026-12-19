@@ -124,6 +124,10 @@ export function evaluateOrder(o: OfficialOrder, q: Query, eligible: OfficialOrde
   }
   if (governing.length) return { kind: 'GOVERNING', clauses: governing };
   if (superseded) {
+    // R-3 needs an acting clause applicable to the query (6.7: scope ∩ actingClauseScope). A successor that covers
+    // only some school types is not known to apply when the type is NOT_SURE, so the answer needs the type (G-10).
+    const acting = superseded.shadow.clause;
+    if (acting && clauseApplicability(acting, q) === 'SCHOOL_TYPE_NEEDED') return { kind: 'SCHOOL_TYPE_NEEDED', covering };
     return { kind: 'SUPERSEDED', clauses: [superseded.clause], shadow: superseded.shadow, governing: followChain(superseded.shadow, q, d, eligible) };
   }
   return { kind: 'NOT_IN_FORCE', clauses: applicable };
