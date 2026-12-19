@@ -7,8 +7,9 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { DEFAULT_DOCUMENT_LIMITS, type DocumentLimits } from '@ksh/shared';
 import type { Config } from './config.js';
 import { MemoryBlobStore, MemoryOpsRepository, MemoryUploadRepository, MemoryVerificationRepository, type MemoryOrderRepository } from './adapters/memory/index.js';
-import type { Clock } from './adapters/ports.js';
-import { createApp } from './app.js';
+import type { Clock, Logger, SourceLinker } from './adapters/ports.js';
+import { StaticFlags, type FlagsSource } from './flags.js';
+import { RATE_LIMIT_PER_HOUR, createApp } from './app.js';
 import type { PageImageReader } from './document/assemble.js';
 import { readPdfText } from './document/pdf-text.js';
 import { InProcessQueue, processVerification, type PipelineDeps } from './pipeline/worker.js';
@@ -24,6 +25,12 @@ export interface LocalAppOptions {
   maxAttempts?: number;
   readPdfText?: PipelineDeps['readPdfText'];
   runtime?: string;
+  /** Runtime flags; default: not paused. */
+  flags?: FlagsSource;
+  /** Structured log sink; default: discard. The dev server writes JSON lines to stdout. */
+  log?: Logger;
+  /** Saved-copy links; default none (local), so the source-file endpoint answers 404. */
+  sourceLinker?: SourceLinker | null;
 }
 
 export async function createLocalApp(opts: LocalAppOptions) {
@@ -36,6 +43,8 @@ export async function createLocalApp(opts: LocalAppOptions) {
   const queue = new InProcessQueue();
   const limits = opts.limits ?? DEFAULT_DOCUMENT_LIMITS;
   const runtime = opts.runtime ?? `node-${process.version}`;
+  const flags = opts.flags ?? new StaticFlags();
+  const log: Logger = opts.log ?? (() => {});
 
   // Index metadata for the loaded corpus (published by corpus-publish when deployed).
   const loaded = await opts.orders.listByDistrict('UP-LKO');
@@ -60,6 +69,7 @@ export async function createLocalApp(opts: LocalAppOptions) {
     config: opts.config,
     runtime,
     maxAttempts: opts.maxAttempts ?? 2,
+    log,
   };
   queue.setWorker((id) => processVerification(id, pipeline, randomUUID()));
 
@@ -75,9 +85,12 @@ export async function createLocalApp(opts: LocalAppOptions) {
     limits,
     runtime,
     ipHashSecret: randomBytes(32).toString('hex'),
-    ratePerHour: opts.ratePerHour ?? 10,
+    ratePerHour: opts.ratePerHour ?? RATE_LIMIT_PER_HOUR,
     localUploadBase: opts.localUploadBase,
     pipeline,
+    flags,
+    log,
+    sourceLinker: opts.sourceLinker ?? null,
   });
-  return { app, verifications, uploads, blobs, ops, queue, pipeline };
+  return { app, verifications, uploads, blobs, ops, queue, pipeline, flags };
 }

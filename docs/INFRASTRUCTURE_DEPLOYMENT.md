@@ -241,7 +241,7 @@ RPO ≤ 5 min for orders (PITR); verification data is disposable. RTO ≤ 30 min
 
 ### 11.3 Runtime flags (SSM `/ksh/<s>/flags`, 60 s cache)
 
-`{"pause": false, "bedrockEnabled": false, "dailyCap": 300, "retainUploads": false}`. `pause=true` blocks new uploads with 503 and keeps reads working. `retainUploads=true` keeps uploaded **sample** files until the 1-day lifecycle expiry instead of deleting them on completion; it exists only so the demo can show the S3 object (audit §7) and must be `false` for real users.
+`{"pause": false, "bedrockEnabled": false, "dailyCap": 300, "retainUploads": false}`. `pause=true` blocks new uploads with 503 and keeps reads working (M4 as built: `SERVICE_PAUSED` on uploads, verifications and corrections; reads and delete continue; queued jobs finish. Locally the flags are an injectable in-process source, `StaticFlags`; `KSH_PAUSE=1` starts the dev server paused. Only `pause` is acted on so far; the SSM adapter comes with deployment). `retainUploads=true` keeps uploaded **sample** files until the 1-day lifecycle expiry instead of deleting them on completion; it exists only so the demo can show the S3 object (audit §7) and must be `false` for real users.
 
 ## 12. Local development
 

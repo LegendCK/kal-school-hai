@@ -16,7 +16,7 @@
 import { DEFAULT_ENGINE_CONFIG, ENGINE_VERSION, extractRules, groundAndMerge, verify, type EngineConfig } from '@ksh/engine';
 import { istDate, type DocumentLimits, type DroppedField, type IndexMeta, type OcrDocument, type OfficialOrder, type ProcessingStatus, type Query, type VerificationRecord, type VerificationResult } from '@ksh/shared';
 import type { Config } from '../config.js';
-import { ConditionFailed, StorageError, type BlobStore, type Clock, type JobQueue, type OpsRepository, type OrderRepository, type VerificationRepository } from '../adapters/ports.js';
+import { ConditionFailed, StorageError, type BlobStore, type Clock, type JobQueue, type LogEntry, type Logger, type OpsRepository, type OrderRepository, type VerificationRepository } from '../adapters/ports.js';
 import { readDocument, type PageImageReader, type ReadDeps, type RenderedPage } from '../document/assemble.js';
 
 /** What the API stores in `VerificationRecord.document` (DATABASE_SCHEMA 5.3). */
@@ -50,6 +50,16 @@ export interface PipelineDeps {
   runtime: string;
   /** Attempts before FAILED (the first run counts). */
   maxAttempts: number;
+  /** Structured log (BACKEND 10): ids, stage, provider, verdict, codes and durations only. Never OCR text. */
+  log: Logger;
+}
+
+function logLine(deps: PipelineDeps, entry: LogEntry) {
+  try {
+    deps.log({ msg: 'verification', ...entry });
+  } catch {
+    // A failing log sink never changes processing.
+  }
 }
 
 export const ocrKeyFor = (sha256: string) => `ocr/${sha256}.json`;
@@ -144,6 +154,7 @@ export async function processVerification(id: string, deps: PipelineDeps, worker
 
     if (read.kind === 'rejected') {
       await deps.verifications.transition(id, stage, 'FAILED', finish({ failure: { code: read.failureCode, message: read.detail, retryable: false } }));
+      logLine(deps, { level: 'WARN', verificationId: id, lambdaRequestId: workerRequestId, status: 'FAILED', failureCode: read.failureCode, durationMs: deps.clock.now().getTime() - started.getTime() });
       return;
     }
     if (read.kind === 'coverage-gap') {
@@ -156,6 +167,7 @@ export async function processVerification(id: string, deps: PipelineDeps, worker
         inputs: { missing: read.missing },
       });
       await deps.verifications.complete(id, result, finish({}));
+      logLine(deps, { level: 'INFO', verificationId: id, lambdaRequestId: workerRequestId, status: 'COMPLETE', stage: 'OCR_RUNNING', verdict: result.verdict, reasonCodes: result.reasonCodes, pagesNotRead: read.missing.length, durationMs: deps.clock.now().getTime() - started.getTime() });
       return;
     }
 
@@ -181,21 +193,26 @@ export async function processVerification(id: string, deps: PipelineDeps, worker
       extraction.dropped,
     );
     await deps.verifications.complete(id, result, { ...finish({}), engineVersion: ENGINE_VERSION });
+    logLine(deps, { level: 'INFO', verificationId: id, lambdaRequestId: workerRequestId, status: 'COMPLETE', ocrProvider: ocr.provider, cacheHit: false, verdict: result.verdict, reasonCodes: result.reasonCodes, durationMs: deps.clock.now().getTime() - started.getTime() });
   } catch (e) {
-    await failOrRetry(id, stage, e, deps, started);
+    await failOrRetry(id, stage, e, deps, started, workerRequestId);
   }
 }
 
-async function failOrRetry(id: string, stage: ProcessingStatus, e: unknown, deps: PipelineDeps, started: Date): Promise<void> {
+async function failOrRetry(id: string, stage: ProcessingStatus, e: unknown, deps: PipelineDeps, started: Date, workerRequestId: string): Promise<void> {
   const v = await deps.verifications.get(id, deps.clock.now()).catch(() => null);
   if (!v || v.status !== stage) return;
   const at = deps.clock.now().toISOString();
   const storage = e instanceof StorageError;
+  const base = { verificationId: id, lambdaRequestId: workerRequestId, stage, attempts: v.attempts, durationMs: Date.parse(at) - started.getTime() };
   if (storage && v.attempts < deps.maxAttempts) {
     await deps.verifications.transition(id, stage, 'QUEUED', { updatedAt: at });
+    logLine(deps, { level: 'WARN', ...base, status: 'QUEUED', failureCode: 'STORAGE_ERROR', retry: true });
     deps.queue.enqueue(id);
     return;
   }
+  // The error class only; its message may quote document content, so it is never logged.
+  logLine(deps, { level: 'ERROR', ...base, status: 'FAILED', failureCode: storage ? 'STORAGE_ERROR' : 'INTERNAL', errorName: e instanceof Error ? e.constructor.name.replace(/[^A-Za-z]/g, '').slice(0, 40) || 'Error' : 'NonError' });
   await deps.verifications.transition(id, stage, 'FAILED', {
     // Messages are fixed and safe: no stack traces or internal detail reach the client.
     failure: storage

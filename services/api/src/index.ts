@@ -15,3 +15,4 @@ export * from './app.js';
 export * from './local.js';
 export * from './pipeline/worker.js';
 export * from './pipeline/review.js';
+export * from './flags.js';

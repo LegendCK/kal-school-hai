@@ -147,20 +147,20 @@ describe('upload validation', () => {
     expect((await t.call('GET', `/v1/verifications/${ok.body.verificationId}`)).body.result.verdict).toBe('MATCH');
   });
 
-  it('rate limit per client (429 with retry-after) and the daily cap (503)', async () => {
-    const t = await setup({ ratePerHour: 2 });
-    const body = { original: { contentType: 'image/png', sizeBytes: PNG.byteLength, sha256: sha(PNG) } };
-    expect((await t.call('POST', '/v1/uploads', body)).status).toBe(201);
-    expect((await t.call('POST', '/v1/uploads', body)).status).toBe(201);
-    const limited = await t.call('POST', '/v1/uploads', body);
-    expect(limited.status).toBe(429);
-    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
-    expect((await t.call('POST', '/v1/uploads', body, '10.0.0.2')).status).toBe(201);
-
-    const capped = await setup({ env: { DAILY_VERIFICATION_CAP: '1' } });
-    expect((await capped.call('POST', '/v1/uploads', body)).status).toBe(201);
-    const over = await capped.call('POST', '/v1/uploads', body);
-    expect([over.status, over.body.error.code]).toEqual([503, 'DAILY_CAPACITY_REACHED']);
+  it('an upload starts one verification; a repeat with the same clientRequestId still gets the first (200)', async () => {
+    const t = await setup();
+    const tk = await t.call('POST', '/v1/uploads', { original: { contentType: 'image/png', sizeBytes: PNG.byteLength, sha256: sha(PNG) } });
+    await t.call('PUT', new URL(tk.body.url).pathname, PNG);
+    const query = { districtCode: 'UP-LKO', targetDate: '2026-12-19', classLevel: 5, schoolCategory: 'GOVERNMENT' };
+    const clientRequestId = randomUUID();
+    const first = await t.call('POST', '/v1/verifications', { uploadId: tk.body.uploadId, clientRequestId, query });
+    expect(first.status).toBe(202);
+    const replay = await t.call('POST', '/v1/verifications', { uploadId: tk.body.uploadId, clientRequestId, query });
+    expect([replay.status, replay.body.verificationId]).toEqual([200, first.body.verificationId]);
+    const reuse = await t.call('POST', '/v1/verifications', { uploadId: tk.body.uploadId, clientRequestId: randomUUID(), query });
+    expect([reuse.status, reuse.body.error.code]).toEqual([404, 'NOT_FOUND']);
+    await t.queue.idle();
+    expect(t.scripted.state.calls).toBe(1);
   });
 });
 

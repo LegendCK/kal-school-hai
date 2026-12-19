@@ -14,7 +14,7 @@ let app: DevApp;
 let base: string;
 
 beforeAll(async () => {
-  app = await startDevServer({ root: ROOT, port: 0, env: { STAGE: 'dev' }, reader: stub });
+  app = await startDevServer({ root: ROOT, port: 0, env: { STAGE: 'dev' }, reader: stub, log: () => {} });
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 });
 afterAll(() => app.close());
@@ -46,7 +46,7 @@ describe('dev server', () => {
   it('always runs on memory adapters with the free local OCR provider, whatever the environment says', async () => {
     expect(app.config.ADAPTERS).toBe('memory');
     expect(app.config.OCR_PROVIDER).toBe('tesseract');
-    const forced = await startDevServer({ root: ROOT, port: 0, env: { ADAPTERS: 'aws', OCR_PROVIDER: 'textract', ENABLE_TEXTRACT: 'true' }, reader: stub });
+    const forced = await startDevServer({ root: ROOT, port: 0, env: { ADAPTERS: 'aws', OCR_PROVIDER: 'textract', ENABLE_TEXTRACT: 'true' }, reader: stub, log: () => {} });
     expect([forced.config.ADAPTERS, forced.config.OCR_PROVIDER]).toEqual(['memory', 'tesseract']);
     await forced.close();
     await expect(startDevServer({ root: ROOT, port: 0, env: { ADAPTERS: 'aws', AWS_EXECUTION_ENV: 'AWS_Lambda_nodejs26.x' } })).rejects.toThrow(/refused inside AWS Lambda/);

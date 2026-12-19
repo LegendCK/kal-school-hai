@@ -212,7 +212,7 @@ One item per request, holding state, extraction and result. **TTL attribute `exp
 
 No GSI. Every access is by key (§7).
 
-**Upload item** (M4, C5): `{uploadId, original: {contentType, sizeBytes, sha256, pageCount?}, renders: [{page, sizeBytes, sha256}], createdAt, ticketExpiresAt (epoch s, 10 min), expiresAt (epoch s, TTL)}`. The files themselves are in S3 (§7).
+**Upload item** (M4, C5): `{uploadId, original: {contentType, sizeBytes, sha256, pageCount?}, renders: [{page, sizeBytes, sha256}], createdAt, ticketExpiresAt (epoch s, 10 min), expiresAt (epoch s, TTL), usedBy: verificationId | null}`. `usedBy` is set by a conditional update when the upload starts its verification (single use). The files themselves are in S3 (§7).
 
 ### 5.2 Verification item attributes
 
@@ -290,7 +290,7 @@ The schema has **no** `schoolOpen`, `isClosed`, `isFake` or "genuine" field (che
 
 | Item | `pk` | `sk` | Attributes | TTL |
 |---|---|---|---|---|
-| Hourly IP counter | `RL#<ipHash>#<yyyymmddhh>` | `C` | `count` | 2 h |
+| Hourly IP counter | `RL#<ipHash>#<route>#<yyyymmddhh>` (`route` = `uploads` \| `verifications` \| `corrections`; M4: one counter per write route, API 1.1) | `C` | `count` | 2 h |
 | Daily capacity | `CAP#<yyyymmdd>` | `C` | `count` (verifications started) | 3 days |
 | Audit record | `AUDIT#<yyyymm>` | `<ISO timestamp>#<id>` | `actorArn`, `action`, `targetType`, `targetId`, `beforeHash`, `afterHash`, `requestId`, `sourceIp` | none |
 | Index metadata | `INDEX#<districtCode>` | `META` | `indexedAt`, `orderCount`, `verdictEligibleCount`, `corpusRevision` (git SHA), `publishedBy` | none |

@@ -426,7 +426,9 @@ Secrets: only the IP-hash key (SSM Parameter Store SecureString). No third-party
 
 
 
-Structured JSON (Powertools Logger). Fields: `requestId`, `verificationId`, `stage`, `durationMs`, `verdict`, `reasonCodes`, `ocrProvider`, `cacheHit`. **Never logged:** OCR text, quotes, uploaded bytes, IPs (only `ipHash` prefix). Metrics (namespace `KalSchoolHai`): `VerificationCompleted{verdict}`, `VerificationFailed{code}`, `OcrLatencyMs`, `BedrockLatencyMs`, `BedrockFallback`, `OcrCacheHit`, `DailyCapHit`, `RateLimited`. Alarms are listed in [INFRASTRUCTURE_DEPLOYMENT.md](INFRASTRUCTURE_DEPLOYMENT.md) §9.
+Structured JSON (Powertools Logger). Fields: `requestId`, `verificationId`, `stage`, `durationMs`, `verdict`, `reasonCodes`, `ocrProvider`, `cacheHit`. **Never logged:** OCR text, quotes, uploaded bytes, IPs (only `ipHash` prefix).
+
+**As built (M4, local; `Logger` port):** one `request` line per API call: `requestId`, `method`, `route` (the route **template**, e.g. `/v1/verifications/{verificationId}`, never the raw path or query string), `status`, `durationMs`, `errorCode`, and for a 500 only the error's class name (`errorName`), never its message. One `verification` line per worker outcome: `verificationId`, `lambdaRequestId`, `status`, `stage`, `ocrProvider`, `cacheHit`, `verdict`, `reasonCodes`, `failureCode`, `attempts`, `durationMs`. Nothing else: no OCR text, document bytes, file names, request bodies, free-text values (corrections' `value`, `note`, `enteredBy`), headers, credentials or client addresses. CS-10 plants sentinels in all of those and checks every field against an allow-list. The dev server writes the lines to stdout; the Lambda adapter will hand them to Powertools. Metrics (namespace `KalSchoolHai`): `VerificationCompleted{verdict}`, `VerificationFailed{code}`, `OcrLatencyMs`, `BedrockLatencyMs`, `BedrockFallback`, `OcrCacheHit`, `DailyCapHit`, `RateLimited`. Alarms are listed in [INFRASTRUCTURE_DEPLOYMENT.md](INFRASTRUCTURE_DEPLOYMENT.md) §9.
 
 ## 11. Module-to-requirement traceability
 

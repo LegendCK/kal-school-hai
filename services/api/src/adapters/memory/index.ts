@@ -116,6 +116,11 @@ export class MemoryUploadRepository implements UploadRepository {
   async delete(id: string) {
     this.items.delete(id);
   }
+  async markUsed(id: string, verificationId: string) {
+    const u = this.items.get(id);
+    if (!u || u.usedBy) throw new ConditionFailed('upload missing or already used');
+    u.usedBy = verificationId;
+  }
 }
 
 /** In-memory object store. `failNext` lets tests simulate a storage outage for the next N calls. */
@@ -152,6 +157,9 @@ export class MemoryOpsRepository implements OpsRepository {
   }
   async incrementDaily(dateKey: string) {
     return this.bump(`CAP#${dateKey}`);
+  }
+  async getDaily(dateKey: string) {
+    return this.counters.get(`CAP#${dateKey}`) ?? 0;
   }
   private bump(k: string) {
     const n = (this.counters.get(k) ?? 0) + 1;

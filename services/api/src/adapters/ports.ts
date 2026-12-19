@@ -43,7 +43,22 @@ export interface UploadRepository {
   put(u: UploadRecord): Promise<void>;
   get(uploadId: string, now: Date): Promise<UploadRecord | null>;
   delete(uploadId: string): Promise<void>;
+  /** An upload starts one verification (API 3.3 "unused"); a second use fails with ConditionFailed. */
+  markUsed(uploadId: string, verificationId: string): Promise<void>;
 }
+
+/** Short-lived links to saved copies of official files (S3 presigned GET when deployed). None locally. */
+export interface SourceLinker {
+  link(fileKey: string, expiresInSeconds: number): Promise<string>;
+}
+
+/**
+ * Structured log sink (BACKEND 10). Callers pass only operational metadata: ids, method, route template, status,
+ * stage, codes and durations. Never OCR text, quotes, document bytes, file names, request bodies, free-text values,
+ * headers or IP addresses.
+ */
+export type LogEntry = Record<string, string | number | boolean | null | readonly string[]>;
+export type Logger = (entry: LogEntry) => void;
 
 /** Private object storage (S3 `data` bucket when deployed): uploads under `uploads/<id>/`, OCR JSON under `ocr/`. */
 export interface BlobStore {
@@ -64,6 +79,8 @@ export interface JobQueue {
 export interface OpsRepository {
   incrementIpHour(ipHash: string, hourKey: string): Promise<number>;
   incrementDaily(dateKey: string): Promise<number>;
+  /** The day's count without changing it (uploads check the cap; only created verifications count). */
+  getDaily(dateKey: string): Promise<number>;
   audit(record: { actorArn: string; action: string; targetType: string; targetId: string; beforeHash: string | null; afterHash: string | null; requestId: string; at: string }): Promise<void>;
   getIndexMeta(districtCode: string): Promise<IndexMeta | null>;
   putIndexMeta(districtCode: string, meta: IndexMeta & { publishedBy: string }): Promise<void>;

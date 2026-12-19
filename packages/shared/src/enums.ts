@@ -101,6 +101,8 @@ export const ERROR_CODES = [
   'FORBIDDEN',
   'ALREADY_EXISTS',
   'REVISION_MISMATCH',
+  /** Runtime flag `pause=true` (INFRA 11.3): new uploads, verifications and corrections are refused; reads continue. */
+  'SERVICE_PAUSED',
   'INTERNAL',
 ] as const;
 export const ErrorCode = z.enum(ERROR_CODES);

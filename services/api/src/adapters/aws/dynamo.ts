@@ -230,6 +230,10 @@ export class DynamoOpsRepository implements OpsRepository {
   incrementDaily(dateKey: string) {
     return this.bump(`CAP#${dateKey}`, 3 * 86_400);
   }
+  async getDaily(dateKey: string): Promise<number> {
+    const r = await this.doc.send(new GetCommand({ TableName: this.table, Key: { pk: `CAP#${dateKey}`, sk: 'C' }, ConsistentRead: true }));
+    return Number(r.Item?.count ?? 0);
+  }
 
   async audit(rec: Parameters<OpsRepository['audit']>[0]) {
     await this.doc.send(

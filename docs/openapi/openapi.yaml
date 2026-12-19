@@ -267,6 +267,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/NotReady' }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/CapacityReached' }
   /v1/verifications/{verificationId}/review:
     get:
       tags: [Review]
@@ -562,7 +563,10 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     CapacityReached:
-      description: Daily capacity reached (`DAILY_CAPACITY_REACHED`)
+      description: |
+        New work refused: the daily verification cap is reached (`DAILY_CAPACITY_REACHED`), or new
+        uploads, verifications and corrections are paused by the runtime flag `pause=true`
+        (`SERVICE_PAUSED`). Reads keep working in both cases.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -613,6 +617,7 @@ components:
                 - FORBIDDEN
                 - ALREADY_EXISTS
                 - REVISION_MISMATCH
+                - SERVICE_PAUSED
                 - INTERNAL
             message: { type: string, description: Safe, human-readable. No stack traces or internal ids. }
             requestId: { type: string }
@@ -629,9 +634,9 @@ components:
       description: Non-sensitive facts that prove the request ran on AWS Lambda against AWS data stores. No account IDs, ARNs or secrets.
       required: [region, runtime, adapters, stage, requestId]
       properties:
-        region: { type: string, description: From AWS_REGION, examples: [ap-south-1] }
+        region: { type: [string, 'null'], description: 'From AWS_REGION. null on the local dev server (no region literal is ever substituted).', examples: [ap-south-1] }
         runtime: { type: string, description: From AWS_EXECUTION_ENV, examples: [AWS_Lambda_nodejs26.x] }
-        adapters: { type: string, enum: [aws], description: The deployed stack never runs in-memory adapters. }
+        adapters: { type: string, enum: [aws, memory], description: '`aws` when deployed (the deployed stack never runs in-memory adapters); `memory` only on the local dev server.' }
         stage: { type: string, enum: [dev, prod] }
         requestId: { type: string, description: The Lambda awsRequestId; also returned as header x-ksh-request-id. }
     Readiness:
@@ -1054,7 +1059,7 @@ components:
       type: object
       required: [correctionId, field, value, origin, enteredBy, note, enteredAt, ocr, outcome, supersededBy]
       properties:
-        correctionId: { type: string, pattern: '^cor_\\d+$' }
+        correctionId: { type: string, pattern: '^cor_[0-9]+$' }
         field: { type: string, enum: [issueDate, orderNumber] }
         value: { type: string }
         origin: { type: string, enum: [USER_ENTERED] }
@@ -1145,8 +1150,8 @@ components:
               sourceId: { type: string }
               pageUrl: { type: string, format: uri }
               fileUrl: { type: [string, 'null'], format: uri }
-              retrievedAt: { type: string, format: date-time }
-              sha256: { $ref: '#/components/schemas/Sha256' }
+              retrievedAt: { type: [string, 'null'], format: date-time, description: null until our copy of the official file has been retrieved. }
+              sha256: { oneOf: [{ $ref: '#/components/schemas/Sha256' }, { type: 'null' }], description: null until our copy has been hashed. }
     OcrLine:
       type: object
       required: [lineId, text, confidence]

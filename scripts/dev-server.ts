@@ -8,13 +8,15 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DEFAULT_DOCUMENT_LIMITS, OfficialOrder } from '@ksh/shared';
-import { MemoryOrderRepository, TesseractReader, createLocalApp, errorResponse, loadConfig, type Config, type HttpResponse, type PageImageReader } from '@ksh/api';
+import { MemoryOrderRepository, StaticFlags, TesseractReader, createLocalApp, errorResponse, loadConfig, type Config, type HttpResponse, type Logger, type PageImageReader } from '@ksh/api';
 
 export interface DevApp {
   server: Server;
   orders: MemoryOrderRepository;
   config: Config;
   local: Awaited<ReturnType<typeof createLocalApp>>;
+  /** Runtime flags; `flags.set({ pause: true })` stops new work while reads keep working. */
+  flags: StaticFlags;
   /** Stops the server and the OCR worker. */
   close(): Promise<void>;
 }
@@ -49,7 +51,17 @@ function readBody(req: IncomingMessage): Promise<Uint8Array | null> {
   });
 }
 
-export async function startDevServer(opts: { root: string; port: number; env?: Record<string, string | undefined>; reader?: PageImageReader & { close?(): Promise<void> } }): Promise<DevApp> {
+/** One JSON line per entry on stdout (the entries carry operational metadata only; see Logger). */
+const stdoutLog: Logger = (entry) => process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), ...entry })}\n`);
+
+export async function startDevServer(opts: {
+  root: string;
+  port: number;
+  env?: Record<string, string | undefined>;
+  reader?: PageImageReader & { close?(): Promise<void> };
+  log?: Logger;
+  flags?: StaticFlags;
+}): Promise<DevApp> {
   // Memory adapters and the free local OCR provider, whatever the environment says.
   const config = loadConfig({ ...(opts.env ?? process.env), ADAPTERS: 'memory', OCR_PROVIDER: 'tesseract', OCR_PROVIDER_FALLBACK: 'none' });
   const orders = await loadCorpus(opts.root, config.STAGE, new Date().toISOString());
@@ -72,13 +84,15 @@ export async function startDevServer(opts: { root: string; port: number; env?: R
   });
   await new Promise<void>((resolve) => server.listen(opts.port, '127.0.0.1', resolve));
   const port = (server.address() as { port: number }).port;
-  const app = await createLocalApp({ config, orders, reader, localUploadBase: `http://127.0.0.1:${port}/local-uploads` });
+  const flags = opts.flags ?? new StaticFlags({ pause: (opts.env ?? process.env).KSH_PAUSE === '1' });
+  const app = await createLocalApp({ config, orders, reader, localUploadBase: `http://127.0.0.1:${port}/local-uploads`, flags, log: opts.log ?? stdoutLog });
   local = app;
   return {
     server,
     orders,
     config,
     local: app,
+    flags,
     async close() {
       await new Promise<void>((r) => server.close(() => r()));
       await app.queue.idle();

@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OfficialOrder } from '@ksh/shared';
-import { MemoryOrderRepository, createLocalApp, loadConfig, readImageHeader, type PageImageReader } from '@ksh/api';
+import { MemoryOrderRepository, StaticFlags, createLocalApp, loadConfig, readImageHeader, type LogEntry, type PageImageReader, type SourceLinker } from '@ksh/api';
 import { ROOT, corpusOrders } from '../helpers.js';
 
 export const NOW = new Date('2026-12-19T06:00:00.000Z');
@@ -57,38 +57,48 @@ export interface Setup {
   maxAttempts?: number;
   env?: Record<string, string>;
   now?: () => Date;
+  /** 'documented' uses the API's own default (10 per hour); tests that do not probe the limit pass a high value. */
+  rate?: number | 'documented';
+  sourceLinker?: SourceLinker | null;
 }
 
 export async function setup(s: Setup = {}) {
   const scripted = scriptedReader();
   const config = loadConfig({ STAGE: 'dev', ...s.env });
+  const flags = new StaticFlags();
+  const logs: LogEntry[] = [];
   const local = await createLocalApp({
+    flags,
+    log: (e) => logs.push(e),
+    ...(s.sourceLinker === undefined ? {} : { sourceLinker: s.sourceLinker }),
     config,
     orders: await ordersRepo(s.orders),
     reader: s.reader ?? scripted.reader,
     localUploadBase: 'http://127.0.0.1:1/local-uploads',
     clock: { now: s.now ?? (() => NOW) },
-    ratePerHour: s.ratePerHour ?? 1000,
+    ...(s.rate === 'documented' ? {} : { ratePerHour: s.rate ?? s.ratePerHour ?? 1000 }),
     ...(s.maxAttempts === undefined ? {} : { maxAttempts: s.maxAttempts }),
   });
   const call = async (method: string, path: string, body?: unknown, ip = '127.0.0.1') => {
+    // Every response body must survive JSON (the transport always serialises it).
     const [p, qs] = path.split('?');
     const bytes = body === undefined ? null : body instanceof Uint8Array ? body : new TextEncoder().encode(typeof body === 'string' ? body : JSON.stringify(body));
     const r = await local.app.handle({ method, path: p!, query: new URLSearchParams(qs ?? ''), body: bytes, ip, requestId: randomUUID() });
     return r as { status: number; headers: Record<string, string>; body: any };
   };
   /** Ticket, upload, and the verification request; returns the create response. */
-  const submit = async (opts: { file?: Uint8Array; contentType?: string; query?: Record<string, unknown>; clientRequestId?: string } = {}) => {
+  const submit = async (opts: { file?: Uint8Array; contentType?: string; query?: Record<string, unknown>; clientRequestId?: string; ip?: string } = {}) => {
     const file = opts.file ?? PNG;
-    const t = await call('POST', '/v1/uploads', { original: { contentType: opts.contentType ?? 'image/png', sizeBytes: file.byteLength, sha256: sha(file) } });
+    const ip = opts.ip ?? '127.0.0.1';
+    const t = await call('POST', '/v1/uploads', { original: { contentType: opts.contentType ?? 'image/png', sizeBytes: file.byteLength, sha256: sha(file) } }, ip);
     if (t.status !== 201) return t;
-    const put = await call('PUT', new URL(t.body.url).pathname, file);
+    const put = await call('PUT', new URL(t.body.url).pathname, file, ip);
     if (put.status !== 204) return put;
     return call('POST', '/v1/verifications', {
       uploadId: t.body.uploadId,
       clientRequestId: opts.clientRequestId ?? randomUUID(),
       query: { districtCode: 'UP-LKO', targetDate: '2026-12-19', classLevel: 5, schoolCategory: 'GOVERNMENT', ...opts.query },
-    });
+    }, ip);
   };
   /** Submit and process to the end; returns the verification resource. */
   const verifyNow = async (opts: Parameters<typeof submit>[0] = {}) => {
@@ -97,5 +107,5 @@ export async function setup(s: Setup = {}) {
     await local.queue.idle();
     return (await call('GET', `/v1/verifications/${c.body.verificationId}`)).body;
   };
-  return { ...local, config, scripted, call, submit, verifyNow };
+  return { ...local, config, scripted, call, submit, verifyNow, flags, logs };
 }

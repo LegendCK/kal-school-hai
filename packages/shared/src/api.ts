@@ -53,6 +53,8 @@ export const UploadRecord = z.object({
   /** Epoch seconds; the ticket and the upload expire together (10 minutes for the ticket, 1 day for the objects). */
   ticketExpiresAt: z.number().int(),
   expiresAt: z.number().int(),
+  /** The verification this upload started; an upload is used once (API 3.3). */
+  usedBy: VerificationId.nullable().default(null),
 });
 export type UploadRecord = z.infer<typeof UploadRecord>;
 

@@ -23,10 +23,12 @@
 
 | Scope | Limit | Mechanism | On breach |
 |---|---|---|---|
-| `POST /v1/uploads` | 10 / hour / client | `ops` counter `RL#<ipHash>#<hour>` | 429 `RATE_LIMITED` + `Retry-After` |
-| `POST /v1/verifications` | 10 / hour / client | same | 429 |
+| `POST /v1/uploads` | 10 / hour / client | `ops` counter per route: `RL#<ipHash>#uploads#<hour>` | 429 `RATE_LIMITED` + `Retry-After` |
+| `POST /v1/verifications` | 10 / hour / client | same, its own counter (`…#verifications#…`) | 429 |
+| `POST /v1/verifications/{id}/corrections` | 10 / hour / client | same, its own counter (`…#corrections#…`) | 429 |
 | Any public route | 20 req/s steady, burst 40 (stage default); read routes 10 req/s each | API Gateway route throttling | 429 (gateway) |
-| Daily global verifications | `DAILY_VERIFICATION_CAP` (default 300) | `ops` counter `CAP#<yyyymmdd>` | 503 `DAILY_CAPACITY_REACHED` |
+| Daily global verifications | `DAILY_VERIFICATION_CAP` (default 300) | `ops` counter `CAP#<yyyymmdd>`, counting **created verifications** (IST date). An upload ticket only checks it, so the 301st verification of the day and any later upload are refused | 503 `DAILY_CAPACITY_REACHED` |
+| Kill switch | runtime flag `pause=true` (INFRASTRUCTURE 11.3) | flags source (SSM when deployed; in-process locally) | 503 `SERVICE_PAUSED` on uploads, verifications and corrections; every read, and delete, keeps working; jobs already queued finish |
 | Admin | 5 req/s | gateway throttling | 429 |
 
 The cap is a **cost control**, not an access policy: it protects Lambda time and, if enabled, Textract/Bedrock spend ([COST_AND_SECURITY.md](COST_AND_SECURITY.md) §3).
@@ -64,14 +66,33 @@ MVP (P0) implements #1–#10 and #11–#12, #15. P1: #13–#14 and admin #16–#
 
 ### 3.1 System
 
-**`GET /v1/health`** → `200 {"status":"ok","engineVersion":"engine-1.0.0","deployment":{"region":"ap-south-1","runtime":"AWS_Lambda_nodejs26.x","adapters":"aws","stage":"prod","requestId":"…"}}`. No dependency calls. `deployment` is read from Lambda environment variables and proves the code runs on Lambda in the configured region.
-**`GET /v1/ready`** → `200 {"status":"ready","checks":{"orders":true,"verifications":true,"dataBucket":true,"index":true},"deployment":{…}}`, or `503` with `status: "degraded"` and the failing check `false`. Performs one `GetItem` per table and an S3 `HeadBucket`.
+Every JSON sample marked `K-04` below is validated against its OpenAPI response schema by `tests/contract/k04-examples.test.ts` (TESTING_STRATEGY 6); an unmarked or invalid sample fails the build.
+
+**`GET /v1/health`** → `200`. No dependency calls. `deployment` is read from Lambda environment variables and proves the code runs on Lambda in the configured region (on the local dev server: `region: null`, `adapters: "memory"`).
+
+<!-- K-04: getHealth 200 -->
+```json
+{ "status": "ok", "engineVersion": "engine-1.5.0",
+  "deployment": { "region": "ap-south-1", "runtime": "AWS_Lambda_nodejs26.x", "adapters": "aws", "stage": "prod",
+                  "requestId": "8f0d6c1e-2b7a-4c55-9e1f-3a6b2d4c8e90" } }
+```
+
+**`GET /v1/ready`** → `200`, or `503` with `status: "degraded"` and the failing check `false`. Performs one `GetItem` per table and an S3 `HeadBucket`.
+
+<!-- K-04: getReady 200 -->
+```json
+{ "status": "ready", "checks": { "orders": true, "verifications": true, "dataBucket": true, "index": true },
+  "deployment": { "region": "ap-south-1", "runtime": "AWS_Lambda_nodejs26.x", "adapters": "aws", "stage": "prod",
+                  "requestId": "1c2b3a4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d" } }
+```
+
 **`GET /v1/districts/UP-LKO/index-status`** → `200`:
 
+<!-- K-04: getIndexStatus 200 -->
 ```json
 { "districtCode": "UP-LKO", "indexedAt": "2026-12-19T10:00:00Z", "orderCount": 3,
   "verdictEligibleCount": 2, "isStale": false,
-  "notice": "Results compare your document with saved copies of official orders. This is not real-time government verification." }
+  "notice": "Results compare your notice with saved copies of official orders. Saved copies can be out of date; check the index status before relying on a result." }
 ```
 Errors: `404 NOT_FOUND` for an unsupported district code.
 
@@ -86,16 +107,17 @@ Errors: `404 NOT_FOUND` for an unsupported district code.
 | Success | `201 {uploadId, url, fields, method, expiresAt (10 min), maxBytes, renders: [{page, url, fields, method, maxBytes}]}` |
 | Errors | 400 `VALIDATION_ERROR`; 413 `FILE_TOO_LARGE`; 429 `RATE_LIMITED`; 503 `DAILY_CAPACITY_REACHED` |
 
-Presigned policy conditions: bucket, key `uploads/<uploadId>`, `Content-Type` exact, `content-length-range [1, sizeBytes]`, `x-amz-server-side-encryption: AES256`, expiry 10 min. The client then POSTs `multipart/form-data` to `url` with `fields` first and `file` last; S3 replies `204`.
+Presigned policy conditions: bucket, key `uploads/<uploadId>/original` (renders: `uploads/<uploadId>/p<N>.png`), `Content-Type` exact, `content-length-range [1, sizeBytes]`, `x-amz-server-side-encryption: AES256`, expiry 10 min. The client then POSTs `multipart/form-data` to `url` with `fields` first and `file` last; S3 replies `204`.
 
+<!-- K-04: requestUpload 201 -->
 ```http
 POST /v1/uploads
-{"contentType":"image/jpeg","sizeBytes":482113,"sha256":"3b2c0f9d…"}
+{"contentType":"image/jpeg","sizeBytes":482113,"sha256":"3b2c0f9d6a1e4c5b8f7a6d5e4c3b2a190f8e7d6c5b4a39281706f5e4d3c2b1a0"}
 
 201 Created
 {"uploadId":"upl_Q3h7mA2xT9kLpVwB4nR8cE","url":"https://ksh-prod-data.s3.ap-south-1.amazonaws.com/",
- "fields":{"key":"uploads/upl_Q3h7mA2xT9kLpVwB4nR8cE","Content-Type":"image/jpeg","x-amz-algorithm":"…","policy":"…","x-amz-signature":"…"},
- "expiresAt":"2026-12-19T10:10:00Z","maxBytes":482113}
+ "fields":{"key":"uploads/upl_Q3h7mA2xT9kLpVwB4nR8cE/original","Content-Type":"image/jpeg","x-amz-algorithm":"AWS4-HMAC-SHA256","policy":"(base64 policy)","x-amz-signature":"(signature)"},
+ "method":"POST","expiresAt":"2026-12-19T10:10:00Z","maxBytes":482113,"renders":[]}
 ```
 
 ### 3.3 `POST /v1/verifications`
@@ -104,10 +126,11 @@ POST /v1/uploads
 |---|---|
 | Purpose | Create the verification and start the worker |
 | Body | `{ uploadId, clientRequestId (uuid), uiLanguage?: "en"\|"hi", query: { districtCode: "UP-LKO", classLevel: 0–12, schoolCategory: GOVERNMENT\|AIDED\|PRIVATE_RECOGNISED\|NOT_SURE, targetDate: DateOnly } }` |
-| Validation | Upload ticket exists, unused and not expired; S3 object exists; size equals declared size; first bytes match type (`FF D8 FF`, `89 50 4E 47 0D 0A 1A 0A`, `%PDF-`); `targetDate` within −30…+30 days of today IST; unknown keys rejected |
+| Validation | Upload ticket exists, unused (an upload starts one verification; a repeat with the same `clientRequestId` returns that one, any other request gets 404) and not expired; S3 object exists; size equals declared size; first bytes match type (`FF D8 FF`, `89 50 4E 47 0D 0A 1A 0A`, `%PDF-`); `targetDate` within −30…+30 days of today IST; unknown keys rejected |
 | Success | `202 {verificationId, status: "QUEUED", statusUrl}`; `200` with the same body when `clientRequestId` was already used (idempotent) |
 | Errors | 400 `VALIDATION_ERROR`; 404 `NOT_FOUND` (upload ticket/object missing); 415 `UNSUPPORTED_FILE` (magic bytes mismatch); 429; 503 |
 
+<!-- K-04: createVerification 202 -->
 ```http
 POST /v1/verifications
 {"uploadId":"upl_Q3h7mA2xT9kLpVwB4nR8cE","clientRequestId":"6f1c1b0e-8d3a-4f6e-9a55-3d3a0c2f7b11","uiLanguage":"hi",
@@ -127,6 +150,7 @@ Returns the `Verification` resource: query echo, `document` summary, `extraction
 
 Example (**SYNTHETIC** result for a document whose class range was altered):
 
+<!-- K-04: getVerification 200 -->
 ```json
 {
   "verificationId": "ver_k9TqE2mZ7xWcB1nVdA4rHs",
@@ -173,7 +197,7 @@ Example (**SYNTHETIC** result for a document whose class range was altered):
 | Purpose | Let a person type `issueDate` or `orderNumber` that the document shows but OCR could not read |
 | Body | `{"field": "issueDate" \| "orderNumber", "value": "…", "enteredBy": string \| null, "note": string \| null}`; unknown keys refused; `issueDate` as `YYYY-MM-DD` |
 | Success | `201` with the review view: per field the `OCR_EXTRACTED`, `USER_ENTERED` and `SOURCE_VERIFIED` values, the correction history, the OCR-only `result` and the `assistedResult` |
-| Errors | 400 `VALIDATION_ERROR`; 404; 409 `NOT_READY` until `COMPLETE` with an extraction (an unreadable document has none); 429 |
+| Errors | 400 `VALIDATION_ERROR`; 404; 409 `NOT_READY` until `COMPLETE` with an extraction (an unreadable document has none); 429; 503 `SERVICE_PAUSED` |
 
 Rules H-0..H-2 (BACKEND 6.11): an entry contradicting a readable value is not used (`REVIEW_USER_ENTRY_CONFLICT`); a used entry only selects the saved order to compare against (`W_USER_ENTERED_VALUE_USED`); a definite assisted result needs the document's own instruction to agree with that order, otherwise `REVIEW_USER_ENTRY_UNCONFIRMED`. `result` never changes.
 
@@ -240,7 +264,7 @@ Resets a non-expired verification to `QUEUED`, invokes `process`, reuses cached 
 | 415 | `UNSUPPORTED_FILE` |
 | 429 | `RATE_LIMITED` |
 | 500 | `INTERNAL` (generic) |
-| 503 | `DAILY_CAPACITY_REACHED`, degraded readiness |
+| 503 | `DAILY_CAPACITY_REACHED`, `SERVICE_PAUSED` (`pause` flag), degraded readiness |
 
 ## 7. Contract-to-model consistency
 
@@ -534,6 +558,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/NotReady' }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/CapacityReached' }
   /v1/verifications/{verificationId}/review:
     get:
       tags: [Review]
@@ -829,7 +854,10 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     CapacityReached:
-      description: Daily capacity reached (`DAILY_CAPACITY_REACHED`)
+      description: |
+        New work refused: the daily verification cap is reached (`DAILY_CAPACITY_REACHED`), or new
+        uploads, verifications and corrections are paused by the runtime flag `pause=true`
+        (`SERVICE_PAUSED`). Reads keep working in both cases.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -880,6 +908,7 @@ components:
                 - FORBIDDEN
                 - ALREADY_EXISTS
                 - REVISION_MISMATCH
+                - SERVICE_PAUSED
                 - INTERNAL
             message: { type: string, description: Safe, human-readable. No stack traces or internal ids. }
             requestId: { type: string }
@@ -896,9 +925,9 @@ components:
       description: Non-sensitive facts that prove the request ran on AWS Lambda against AWS data stores. No account IDs, ARNs or secrets.
       required: [region, runtime, adapters, stage, requestId]
       properties:
-        region: { type: string, description: From AWS_REGION, examples: [ap-south-1] }
+        region: { type: [string, 'null'], description: 'From AWS_REGION. null on the local dev server (no region literal is ever substituted).', examples: [ap-south-1] }
         runtime: { type: string, description: From AWS_EXECUTION_ENV, examples: [AWS_Lambda_nodejs26.x] }
-        adapters: { type: string, enum: [aws], description: The deployed stack never runs in-memory adapters. }
+        adapters: { type: string, enum: [aws, memory], description: '`aws` when deployed (the deployed stack never runs in-memory adapters); `memory` only on the local dev server.' }
         stage: { type: string, enum: [dev, prod] }
         requestId: { type: string, description: The Lambda awsRequestId; also returned as header x-ksh-request-id. }
     Readiness:
@@ -1321,7 +1350,7 @@ components:
       type: object
       required: [correctionId, field, value, origin, enteredBy, note, enteredAt, ocr, outcome, supersededBy]
       properties:
-        correctionId: { type: string, pattern: '^cor_\\d+$' }
+        correctionId: { type: string, pattern: '^cor_[0-9]+$' }
         field: { type: string, enum: [issueDate, orderNumber] }
         value: { type: string }
         origin: { type: string, enum: [USER_ENTERED] }
@@ -1412,8 +1441,8 @@ components:
               sourceId: { type: string }
               pageUrl: { type: string, format: uri }
               fileUrl: { type: [string, 'null'], format: uri }
-              retrievedAt: { type: string, format: date-time }
-              sha256: { $ref: '#/components/schemas/Sha256' }
+              retrievedAt: { type: [string, 'null'], format: date-time, description: null until our copy of the official file has been retrieved. }
+              sha256: { oneOf: [{ $ref: '#/components/schemas/Sha256' }, { type: 'null' }], description: null until our copy has been hashed. }
     OcrLine:
       type: object
       required: [lineId, text, confidence]

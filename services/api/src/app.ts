@@ -23,7 +23,8 @@ import {
   type VerificationRecord,
 } from '@ksh/shared';
 import type { Config } from './config.js';
-import { ConditionFailed, type BlobStore, type Clock, type JobQueue, type OpsRepository, type OrderRepository, type UploadRepository, type VerificationRepository } from './adapters/ports.js';
+import { ConditionFailed, type BlobStore, type Clock, type JobQueue, type Logger, type OpsRepository, type OrderRepository, type SourceLinker, type UploadRepository, type VerificationRepository } from './adapters/ports.js';
+import type { FlagsSource } from './flags.js';
 import { errorResponse, json, type HttpResponse } from './handlers/http.js';
 import { health } from './handlers/health.js';
 import { addCorrection, assistedResult, provenanceView } from './pipeline/review.js';
@@ -59,9 +60,18 @@ export interface AppDeps {
   /** Base URL of the local upload target; null when deployed (S3 presigned POST instead). */
   localUploadBase: string | null;
   pipeline: Pick<PipelineDeps, 'orders' | 'ops' | 'config'>;
+  /** Runtime flags (`pause`). */
+  flags: FlagsSource;
+  /** Structured request log (BACKEND 10); receives operational metadata only. */
+  log: Logger;
+  /** Links to saved copies of official files; null when none can be served (local). */
+  sourceLinker: SourceLinker | null;
 }
 
+/** Requests per client per hour on each write route (API 1.1). */
+export const RATE_LIMIT_PER_HOUR = 10;
 const TICKET_SECONDS = 10 * 60;
+const SOURCE_LINK_SECONDS = 5 * 60;
 const STUCK_MS = 5 * 60 * 1000;
 const UPLOAD_SECONDS = 2 * 24 * 60 * 60; // DATABASE_SCHEMA 5.1 (the files themselves expire after 1 day)
 const VERIFICATION_SECONDS = 7 * 24 * 60 * 60;
@@ -109,20 +119,27 @@ function parseJson<T>(req: AppRequest, schema: { safeParse(v: unknown): { succes
 export function createApp(deps: AppDeps) {
   const now = () => deps.clock.now();
 
-  async function rateLimit(req: AppRequest) {
+  /** 10 per hour per client for each write route (API 1.1); only a truncated keyed hash of the address is used. */
+  async function rateLimit(req: AppRequest, route: 'uploads' | 'verifications' | 'corrections') {
     const d = now();
     const hourKey = d.toISOString().slice(0, 13);
-    const n = await deps.ops.incrementIpHour(createHmac('sha256', deps.ipHashSecret).update(req.ip).digest('hex'), hourKey);
+    const ipHash = createHmac('sha256', deps.ipHashSecret).update(req.ip).digest('hex').slice(0, 16);
+    const n = await deps.ops.incrementIpHour(`${ipHash}#${route}`, hourKey);
     if (n > deps.ratePerHour) {
       const retry = 3600 - (sec(d) % 3600);
       throw new HttpError(429, 'RATE_LIMITED', 'Too many requests; please try again later', undefined, { 'retry-after': String(retry) });
     }
   }
 
-  async function capacity() {
-    if ((await deps.ops.incrementDaily(istDate(now()))) > deps.config.DAILY_VERIFICATION_CAP) {
-      throw new HttpError(503, 'DAILY_CAPACITY_REACHED', 'Daily capacity reached; please try again tomorrow');
-    }
+  /** The daily cap counts created verifications (API 1.1); an upload only checks it. */
+  async function capacityReached(): Promise<boolean> {
+    return (await deps.ops.getDaily(istDate(now()))) >= deps.config.DAILY_VERIFICATION_CAP;
+  }
+  const capacityError = () => new HttpError(503, 'DAILY_CAPACITY_REACHED', 'Daily capacity reached; please try again tomorrow');
+
+  /** Runtime kill switch: new work is refused, reads keep working. */
+  async function notPaused() {
+    if ((await deps.flags.get()).pause) throw new HttpError(503, 'SERVICE_PAUSED', 'New checks are paused for now; please try again later');
   }
 
   async function verification(id: string): Promise<VerificationRecord> {
@@ -143,6 +160,7 @@ export function createApp(deps: AppDeps) {
 
   // ---- 4: upload ticket (contract C5: the original and its page renders) ----
   async function requestUpload(req: AppRequest): Promise<HttpResponse> {
+    await notPaused();
     const body = parseJson(req, UploadRequest);
     const { original, renders } = body;
     if (original.sizeBytes > deps.limits.maxUploadBytes) throw new HttpError(413, 'FILE_TOO_LARGE', 'The file is larger than 8 MB');
@@ -155,10 +173,10 @@ export function createApp(deps: AppDeps) {
       throw new HttpError(413, 'FILE_TOO_LARGE', 'The page images are too large');
     }
     if (renders.length > deps.limits.maxOcrPages) throw new HttpError(400, 'VALIDATION_ERROR', 'Too many page images', [{ path: 'renders', issue: `at most ${deps.limits.maxOcrPages}` }]);
-    await rateLimit(req);
-    await capacity();
+    await rateLimit(req, 'uploads');
+    if (await capacityReached()) throw capacityError();
     const d = now();
-    const record: UploadRecord = { uploadId: newId('upl'), original, renders, createdAt: d.toISOString(), ticketExpiresAt: sec(d) + TICKET_SECONDS, expiresAt: sec(d) + UPLOAD_SECONDS };
+    const record: UploadRecord = { uploadId: newId('upl'), original, renders, createdAt: d.toISOString(), ticketExpiresAt: sec(d) + TICKET_SECONDS, expiresAt: sec(d) + UPLOAD_SECONDS, usedBy: null };
     await deps.uploads.put(record);
     if (!deps.localUploadBase) throw new HttpError(500, 'INTERNAL', 'Uploads are not configured');
     const target = (name: string) => `${deps.localUploadBase}/${record.uploadId}/${name}`;
@@ -192,8 +210,9 @@ export function createApp(deps: AppDeps) {
 
   // ---- 5: create a verification ----
   async function createVerification(req: AppRequest): Promise<HttpResponse> {
+    await notPaused();
     const body = parseJson(req, CreateVerificationRequest);
-    await rateLimit(req);
+    await rateLimit(req, 'verifications');
     const u = await deps.uploads.get(body.uploadId, now());
     if (!u) throw new HttpError(404, 'NOT_FOUND', 'The upload was not found or has expired');
     const original = await deps.blobs.get(`uploads/${u.uploadId}/original`);
@@ -245,10 +264,19 @@ export function createApp(deps: AppDeps) {
     };
     const created = await deps.verifications.create(record, body.clientRequestId);
     if (created.created) {
-      await capacity().catch(async (e) => {
+      // A repeated clientRequestId (created=false) returns the first verification; nothing below runs again.
+      const undo = async (e: HttpError) => {
         await deps.verifications.delete(created.verificationId);
         throw e;
-      });
+      };
+      if (await capacityReached()) await undo(capacityError());
+      try {
+        await deps.uploads.markUsed(u.uploadId, created.verificationId);
+      } catch (e) {
+        if (e instanceof ConditionFailed) await undo(new HttpError(404, 'NOT_FOUND', 'The upload was not found or has already been used'));
+        throw e;
+      }
+      await deps.ops.incrementDaily(istDate(now()));
       deps.queue.enqueue(created.verificationId);
     }
     const v = await verification(created.verificationId);
@@ -277,8 +305,9 @@ export function createApp(deps: AppDeps) {
 
   // ---- assisted review ----
   async function addReviewCorrection(req: AppRequest, id: string): Promise<HttpResponse> {
+    await notPaused();
     const body = parseJson(req, CorrectionRequest);
-    await rateLimit(req);
+    await rateLimit(req, 'corrections');
     const v = await verification(id);
     if (v.status !== 'COMPLETE' || !v.extraction || !v.result) throw new HttpError(409, 'NOT_READY', 'Corrections are possible once the document has been read and checked');
     const d = now();
@@ -366,10 +395,12 @@ export function createApp(deps: AppDeps) {
 
   // ---- router ----
   type Handler = (req: AppRequest, p: string[]) => Promise<HttpResponse>;
-  const routes: [string, RegExp, Handler][] = [
-    ['GET', /^\/v1\/health$/, async (req) => health(deps.config, deps.runtime, req.requestId)],
+  /** Method, route template (the only form of the path that is logged), pattern, handler. */
+  const routes: [string, string, RegExp, Handler][] = [
+    ['GET', '/v1/health', /^\/v1\/health$/, async (req) => health(deps.config, deps.runtime, req.requestId)],
     [
       'GET',
+      '/v1/ready',
       /^\/v1\/ready$/,
       async (req) => {
         const probe = async (f: () => Promise<unknown>) => f().then(() => true, () => false);
@@ -384,21 +415,23 @@ export function createApp(deps: AppDeps) {
         return json(ready ? 200 : 503, { status: ready ? 'ready' : 'degraded', checks, deployment }, req.requestId);
       },
     ],
-    ['GET', /^\/v1\/districts\/([^/]+)\/index-status$/, async (req, [d]) => json(200, await indexStatus(d!), req.requestId)],
-    ['POST', /^\/v1\/uploads$/, requestUpload],
-    ['PUT', /^\/local-uploads\/(upl_[A-Za-z0-9_-]{22})\/([a-z0-9.]+)$/, (req, [u, n]) => (deps.localUploadBase ? localUpload(req, u!, n!) : Promise.reject(new HttpError(404, 'NOT_FOUND', 'Not found')))],
-    ['POST', /^\/v1\/verifications$/, createVerification],
+    ['GET', '/v1/districts/{districtCode}/index-status', /^\/v1\/districts\/([^/]+)\/index-status$/, async (req, [d]) => json(200, await indexStatus(d!), req.requestId)],
+    ['POST', '/v1/uploads', /^\/v1\/uploads$/, requestUpload],
+    ['PUT', '/local-uploads/{uploadId}/{name}', /^\/local-uploads\/(upl_[A-Za-z0-9_-]{22})\/([a-z0-9.]+)$/, (req, [u, n]) => (deps.localUploadBase ? localUpload(req, u!, n!) : Promise.reject(new HttpError(404, 'NOT_FOUND', 'Not found')))],
+    ['POST', '/v1/verifications', /^\/v1\/verifications$/, createVerification],
     [
       'GET',
+      '/v1/verifications/{verificationId}/status',
       /^\/v1\/verifications\/([^/]+)\/status$/,
       async (req, [id]) => {
         const v = await verification(id!);
         return json(200, { verificationId: v.verificationId, status: v.status, ...(v.status in STAGE_INDEX ? { stageIndex: STAGE_INDEX[v.status] } : {}), failure: v.failure, updatedAt: v.updatedAt }, req.requestId);
       },
     ],
-    ['GET', /^\/v1\/verifications\/([^/]+)$/, async (req, [id]) => json(200, view(await verification(id!)), req.requestId)],
+    ['GET', '/v1/verifications/{verificationId}', /^\/v1\/verifications\/([^/]+)$/, async (req, [id]) => json(200, view(await verification(id!)), req.requestId)],
     [
       'DELETE',
+      '/v1/verifications/{verificationId}',
       /^\/v1\/verifications\/([^/]+)$/,
       async (req, [id]) => {
         // Idempotent: the unguessable id is the capability; the file, its page images and its OCR go with it.
@@ -415,6 +448,7 @@ export function createApp(deps: AppDeps) {
     ],
     [
       'GET',
+      '/v1/verifications/{verificationId}/ocr',
       /^\/v1\/verifications\/([^/]+)\/ocr$/,
       async (req, [id]) => {
         const doc = (await verification(id!)).document as unknown as StoredDocument;
@@ -425,6 +459,7 @@ export function createApp(deps: AppDeps) {
     ],
     [
       'GET',
+      '/v1/verifications/{verificationId}/evidence',
       /^\/v1\/verifications\/([^/]+)\/evidence$/,
       async (req, [id]) => {
         const v = await verification(id!);
@@ -435,9 +470,10 @@ export function createApp(deps: AppDeps) {
         return json(200, { verificationId: v.verificationId, evidence: v.result.evidence, trace: v.result.trace, officialSources }, req.requestId);
       },
     ],
-    ['POST', /^\/v1\/verifications\/([^/]+)\/corrections$/, (req, [id]) => addReviewCorrection(req, id!)],
+    ['POST', '/v1/verifications/{verificationId}/corrections', /^\/v1\/verifications\/([^/]+)\/corrections$/, (req, [id]) => addReviewCorrection(req, id!)],
     [
       'GET',
+      '/v1/verifications/{verificationId}/review',
       /^\/v1\/verifications\/([^/]+)\/review$/,
       async (req, [id]) => {
         const v = await verification(id!);
@@ -445,9 +481,10 @@ export function createApp(deps: AppDeps) {
         return json(200, await reviewView(v), req.requestId);
       },
     ],
-    ['GET', /^\/v1\/districts\/([^/]+)\/orders$/, (req, [d]) => listOrders(req, d!)],
+    ['GET', '/v1/districts/{districtCode}/orders', /^\/v1\/districts\/([^/]+)\/orders$/, (req, [d]) => listOrders(req, d!)],
     [
       'GET',
+      '/v1/orders/{orderId}',
       /^\/v1\/orders\/([^/]+)$/,
       async (req, [id]) => {
         const s = await order(id!);
@@ -456,6 +493,7 @@ export function createApp(deps: AppDeps) {
     ],
     [
       'GET',
+      '/v1/orders/{orderId}/history',
       /^\/v1\/orders\/([^/]+)\/history$/,
       async (req, [id]) => {
         const revs = await deps.orders.history((await order(id!)).order.orderId);
@@ -464,6 +502,7 @@ export function createApp(deps: AppDeps) {
     ],
     [
       'GET',
+      '/v1/orders/{orderId}/superseding',
       /^\/v1\/orders\/([^/]+)\/superseding$/,
       async (req, [id]) => {
         const target = await order(id!);
@@ -478,34 +517,74 @@ export function createApp(deps: AppDeps) {
     ],
     [
       'GET',
+      '/v1/orders/{orderId}/sources/{sourceId}/file',
       /^\/v1\/orders\/([^/]+)\/sources\/(s\d{1,2})\/file$/,
       async (_req, [id, sid]) => {
         const src = (await order(id!)).order.sources.find((s) => s.sourceId === sid);
-        // No saved copy is held for any order yet (sha256/fileKey null); presigned S3 links come with deployment.
-        if (!src || !src.fileKey) throw new HttpError(404, 'NOT_FOUND', 'No saved copy of this file');
-        throw new HttpError(404, 'NOT_FOUND', 'Saved copies are served only when deployed');
+        // No saved copy is held for any corpus order yet (fileKey null). Links need a linker: S3 presigned GET when
+        // deployed; none locally, so locally this is always 404.
+        if (!src || !src.fileKey || !src.sha256 || !src.retrievedAt) throw new HttpError(404, 'NOT_FOUND', 'No saved copy of this file');
+        if (!deps.sourceLinker) throw new HttpError(404, 'NOT_FOUND', 'Saved copies are served only when deployed');
+        const url = await deps.sourceLinker.link(src.fileKey, SOURCE_LINK_SECONDS);
+        return json(
+          200,
+          { url, expiresAt: new Date(now().getTime() + SOURCE_LINK_SECONDS * 1000).toISOString(), sha256: src.sha256, officialPageUrl: src.pageUrl, officialFileUrl: src.fileUrl, retrievedAt: src.retrievedAt },
+          _req.requestId,
+        );
       },
     ],
   ];
 
-  async function handle(req: AppRequest): Promise<HttpResponse> {
-    try {
-      const district = /^\/v1\/districts\/([^/]+)\//.exec(req.path)?.[1];
-      if (district !== undefined && !(DISTRICT_CODES as readonly string[]).includes(district)) throw new HttpError(404, 'NOT_FOUND', 'Not found');
-      for (const [method, re, h] of routes) {
-        const m = re.exec(req.path);
-        if (m && method === req.method) return await h(req, m.slice(1).map(decodeURIComponent));
+  async function route(req: AppRequest, matched: { route: string }): Promise<HttpResponse> {
+    const district = /^\/v1\/districts\/([^/]+)\//.exec(req.path)?.[1];
+    if (district !== undefined && !(DISTRICT_CODES as readonly string[]).includes(district)) throw new HttpError(404, 'NOT_FOUND', 'Not found');
+    for (const [method, template, re, h] of routes) {
+      const m = re.exec(req.path);
+      if (m && method === req.method) {
+        matched.route = template;
+        return await h(req, m.slice(1).map(decodeURIComponent));
       }
-      throw new HttpError(404, 'NOT_FOUND', 'Not found');
+    }
+    throw new HttpError(404, 'NOT_FOUND', 'Not found');
+  }
+
+  async function handle(req: AppRequest): Promise<HttpResponse> {
+    const started = Date.now();
+    const matched = { route: 'unmatched' };
+    let r: HttpResponse;
+    let errorCode: string | null = null;
+    let errorName: string | null = null;
+    try {
+      r = await route(req, matched);
     } catch (e) {
       if (e instanceof HttpError) {
-        const r = errorResponse(e.status, e.code, e.message, req.requestId);
+        r = errorResponse(e.status, e.code, e.message, req.requestId);
         if (e.details) (r.body as { error: Record<string, unknown> }).error.details = e.details;
         Object.assign(r.headers, e.headers);
-        return r;
+        errorCode = e.code;
+      } else {
+        // Fixed message to the client; the log gets the error class only, never its message or stack.
+        r = errorResponse(500, 'INTERNAL', 'Something went wrong', req.requestId);
+        errorCode = 'INTERNAL';
+        errorName = e instanceof Error ? e.constructor.name.replace(/[^A-Za-z]/g, '').slice(0, 40) || 'Error' : 'NonError';
       }
-      return errorResponse(500, 'INTERNAL', 'Something went wrong', req.requestId);
     }
+    try {
+      deps.log({
+        level: r.status >= 500 ? 'ERROR' : r.status >= 400 ? 'WARN' : 'INFO',
+        msg: 'request',
+        requestId: req.requestId,
+        method: /^[A-Z]{1,10}$/.test(req.method) ? req.method : 'OTHER',
+        route: matched.route,
+        status: r.status,
+        durationMs: Date.now() - started,
+        errorCode,
+        ...(errorName ? { errorName } : {}),
+      });
+    } catch {
+      // A failing log sink never changes the response.
+    }
+    return r;
   }
 
   return { handle };
