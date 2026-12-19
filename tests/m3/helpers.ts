@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { extractRules, verify } from '@ksh/engine';
-import type { OcrDocument, Query } from '@ksh/shared';
+import type { OcrDocument, OfficialOrder, Query } from '@ksh/shared';
 import { A, B, ROOT, meta } from '../helpers.js';
 
 export const ASSETS = join(ROOT, 'tests/m3/assets');
@@ -47,10 +47,9 @@ export function makePdf(pages: readonly (readonly string[])[], size: [number, nu
   return new Uint8Array(Buffer.from(out, 'latin1'));
 }
 
-/** Rule extraction plus verify() for an OcrDocument, as the worker will do it (M4). */
-export function runEngine(ocr: OcrDocument, query: Query) {
+/** Rule extraction plus verify() for an OcrDocument, as the worker will do it (M4). Index: Fixtures A and B unless given. */
+export function runEngine(ocr: OcrDocument, query: Query, orders: OfficialOrder[] = [A(), B()]) {
   const x = extractRules(ocr);
-  const orders = [A(), B()];
   const result = verify({
     extraction: x.document,
     ocr: { provider: ocr.provider, meanConfidence: ocr.meanConfidence, textChars: x.textChars, alnumRatio: x.alnumRatio, pages: ocr.pages.length },

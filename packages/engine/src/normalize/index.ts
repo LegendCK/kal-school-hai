@@ -381,15 +381,39 @@ export function findAuthorities(text: string): AuthorityHit[] {
 
 // ---------- district ----------
 
+/**
+ * A token that is a web address or e-mail, including the forms OCR makes of them ("hitpi//lucknow-nic-in",
+ * "www. lucknow.nic.n"). Such a token says where a copy is published or who to write to, not which district the order
+ * governs, so it is never district evidence.
+ */
+const WEB_TOKEN = /(https?|hitp|www|:\/\/|\/\/|@|[.-]nic(?![a-z])|[.-]gov(?![a-z])|\.(?:in|com|org|net)(?![a-z]))/;
+
+/** Same-length mask of web-address tokens, so offsets into the text stay valid. */
+export function maskWebAddresses(text: string): string {
+  return text.replace(/\S+/g, (tok) => (WEB_TOKEN.test(tok) ? ' '.repeat(tok.length) : tok));
+}
+
+/** District named in the order's own text (web addresses and e-mails excluded). Span = the whole matched word. */
 export function parseDistrict(text: string): Parsed<'UP-LKO' | 'OTHER'> {
-  const lko = LUCKNOW_WORDS.map((w) => findPhrase(text, w)).filter((i) => i >= 0);
-  const other = OTHER_DISTRICT_WORDS.map((w) => findPhrase(text, w)).filter((i) => i >= 0);
-  if (lko.length && other.length) {
-    return { status: 'AMBIGUOUS', value: null, candidates: ['UP-LKO', 'OTHER'], start: Math.min(...lko, ...other), end: -1 };
+  const t = maskWebAddresses(text);
+  /** Earliest mention of any of the words, with its length. */
+  const earliest = (words: string[]) => {
+    let best: { i: number; len: number } | null = null;
+    for (const w of words) {
+      const i = findPhrase(t, w);
+      if (i >= 0 && (best === null || i < best.i)) best = { i, len: w.length };
+    }
+    return best;
+  };
+  const lko = earliest(LUCKNOW_WORDS);
+  const other = earliest(OTHER_DISTRICT_WORDS);
+  if (lko && other) {
+    const first = lko.i < other.i ? lko : other;
+    return { status: 'AMBIGUOUS', value: null, candidates: ['UP-LKO', 'OTHER'], start: first.i, end: first.i + first.len };
   }
-  if (lko.length) return { status: 'FOUND', value: 'UP-LKO', candidates: [], start: Math.min(...lko), end: Math.min(...lko) + 5 };
-  if (other.length) return { status: 'FOUND', value: 'OTHER', candidates: [], start: Math.min(...other), end: Math.min(...other) + 5 };
-  return absent();
+  const h = lko ?? other;
+  if (!h) return absent();
+  return { status: 'FOUND', value: lko ? 'UP-LKO' : 'OTHER', candidates: [], start: h.i, end: h.i + h.len };
 }
 
 // ---------- N-8 instruction type ----------

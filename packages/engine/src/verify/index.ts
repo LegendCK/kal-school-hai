@@ -28,7 +28,8 @@ import {
 } from '@ksh/shared';
 import { clauseApplicability, evaluateOrder, governingClauseRefs, governingWarnings, sortOrders, type ClauseRef, type Shadow } from './governing.js';
 
-export const ENGINE_VERSION = 'engine-1.0.0';
+// 1.1.0 (19 Dec 2026, M3): real-order wording, issuer identification and district provenance rules in the extractor.
+export const ENGINE_VERSION = 'engine-1.1.0';
 
 export interface EngineConfig {
   /** G-2 thresholds by provider (provisional: tesseract 65, textract 85; calibrated in M3). */

@@ -17,13 +17,17 @@ const SAMPLES = [
     sha256: '734d4a1e14c9e4107d7e663be6b1def9c6dfdfcf51e27f663da88a9092b28ef4',
     // DM Lucknow, 17-12-2026 (corpus Fixture A): classes up to 12 start after 09:30.
     query: q(5, 'GOVERNMENT', '2026-12-19'),
+    index: 'CORPUS' as const,
     printed: ['कार्यालय जिलाधिकारी, लखनऊ', 'आदेश', 'शीतलहर/घना कोहरा', 'प्री-प्राइमरी से 12 तक की कक्षाओं'],
   },
   {
     file: 'circular2.jpg',
     sha256: 'c18d35e881cbba8cea0fb68ae38ce8de2d83eab1ab29f74058a2def95cb4817a',
-    // DM Lucknow, 10-01-2024, not in the corpus: there is nothing official to match it against.
+    // DM Lucknow, 10-01-2024 (holiday for classes up to 8; classes 9-12 10:00-15:00). A different order from
+    // Fixture B (BSA Lucknow, 7544/2022-23, 01-01-2023) and not in the corpus: it is verified against an empty
+    // index so it is never compared with Fixture B or any other saved order.
     query: q(5, 'GOVERNMENT', '2024-01-12'),
+    index: 'EMPTY' as const,
     printed: ['जिलाधिकारी, लखनऊ', 'कक्षा-8 तक', 'कक्षा-9 से कक्षा-12', 'www.lucknow.nic.in'],
   },
 ];
@@ -42,7 +46,7 @@ describe.skipIf(!present)('official circulars (owner samples, local only)', () =
       expect(out.document.meanConfidence).toBeGreaterThan(75);
       const text = out.document.pages[0]!.lines.map((l) => l.text).join('\n');
       for (const p of s.printed) expect(text).toContain(p);
-      const { result } = runEngine(out.document, s.query);
+      const { result } = runEngine(out.document, s.query, s.index === 'EMPTY' ? [] : undefined);
       // Circular 1 is the order behind Fixture A; circular 2 is in no index. Neither may be called a conflict,
       // superseded or not applicable on the strength of OCR; MATCH is allowed for circular 1 only.
       const allowed = s.file === 'circular1.png' ? ['MATCH', 'REVIEW_REQUIRED', 'UNVERIFIED'] : ['REVIEW_REQUIRED', 'UNVERIFIED'];
