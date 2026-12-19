@@ -13,7 +13,8 @@
     "test:lint-claims": "vitest run tests/lint",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
-    "corpus:validate": "tsx scripts/corpus-validate.ts"
+    "corpus:validate": "tsx scripts/corpus-validate.ts",
+    "dev:server": "tsx scripts/dev-server.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
