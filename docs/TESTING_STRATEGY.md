@@ -269,8 +269,8 @@ Accessibility: `@axe-core/playwright` on every page and result state; **zero ser
 | M2 | **M2-local (no AWS):** template assertions CS-04, CS-05; `sam validate --lint`, `cfn-lint --regions ap-south-1`, `sam build`; no region literal in the template; P-09; corpus publish idempotent = a second publish with unchanged inputs **plans zero writes** (mocked client). **M2-live (owner-run):** AWS-02, AWS-03, AWS-12 on `dev`; P-10 on `dev` (fixtures read back with identical `contentHash`) |
 | M3 | Provider factory and OCR adapters (mocked); local `TesseractProvider` run (`eng+hin`, bundled data, no network); extractor and grounding suites; real-image calibration report; CS-03, CS-07, CS-09 |
 | M4 | Handler tests for all P0 endpoints and error codes (including `/ready` and `index-status`); K-03 (P0 operations; admin 16–20 are P1, deferred), K-04; CS-06, CS-08, CS-10; SEC-03, SEC-04, SEC-07, SEC-08. **When deployed (owner-run):** INFRA PRE-09 Tesseract Lambda smoke; AWS-04..AWS-11 |
-| M5 | Component tests; e2e J-1..J-5 and J-7. **When deployed (owner-run):** AWS-01 |
-| M6 | e2e J-6, J-8, J-9, J-10; EN ⇄ HI run; axe gate; forbidden-claims lint (English and Hindi) |
+| M5 | Component tests (every verdict, including REVIEW_REQUIRED without a correction UI); e2e J-1..J-5 and J-7. **When deployed (owner-run):** AWS-01 |
+| M6 | e2e J-6, J-8, J-9, J-10; assisted-review correction UI (component tests against `POST …/corrections`, `GET …/review`); EN ⇄ HI run; axe gate; forbidden-claims lint (English and Hindi) |
 | M7 | Full e2e J-1..J-10 plus cross-cutting runs; SEC-01..SEC-10; `dev` integration smoke; budget and alarm verification |
 | M8 | Clean-clone run: `npm ci && npm test && npm run test:e2e` passes without AWS credentials |
 

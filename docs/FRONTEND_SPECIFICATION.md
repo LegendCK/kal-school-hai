@@ -46,13 +46,13 @@ Header: logo (text mark "कल स्कूल है?" / "Kal School Hai?"), l
 
 | # | Journey | Steps |
 |---|---|---|
-| J-1 | **First-time visitor** | Landing → one-sentence promise "Upload the circular. Verify the order. Understand what actually applies." → 3-step explainer (Upload → We compare with saved official orders → See what applies and why) → limits panel ("Saved copies, not live. Not found does not mean false. We never say school is open.") → CTA "Check a circular" |
+| J-1 | **First-time visitor** | Landing → one-sentence promise "Upload the circular. Verify the order. Understand what actually applies." → 3-step explainer (Upload → We compare with saved official orders → See what applies and why) → limits panel ("Saved copies can be out of date. Not found does not mean false. This result does not determine the school's operating status.") → CTA "Check a circular" |
 | J-2 | **Upload a circular** | `/check`: (1) choose photo/PDF (camera or gallery) → instant preview and client checks (type, ≤ 8 MB, PDF page count: 1 by default, 3 only when `config.maxPages` says the optional Textract provider is on); (2) select child's class (Pre-primary/Nursery, 1–12), school type (Government/Council, Aided, Private recognised, Not sure), date (default tomorrow, IST); (3) "Check this circular". No names, no phone, no school name fields exist |
 | J-3 | **Waiting** | Navigates to `/check/:id`; ProcessingTimeline shows 4 steps (Uploading, Reading the document, Understanding the details, Comparing with saved orders) with the current step announced via `aria-live="polite"`. After 60 s: "Still working…". On `FAILED`: ErrorState with retry (re-POST using the same upload if still valid, else back to `/check`) |
 | J-4 | **MATCH** | Banner (green, check icon): "Matches an official order we have saved." Shows what that means and does not mean; field comparison (all rows equal); source card; "Orders that apply to your date" (list); warnings (open-ended, contested if any) |
 | J-5 | **CONFLICT** | Banner (red-brown, split-arrow icon): "This circular differs from the official order on: [fields]". Comparison table highlights each differing row with "Your circular says X / Official order says Y" and quote chips; source card; guidance "Check with the school or the official page below. We cannot say why it differs." |
 | J-6 | **SUPERSEDED** | Banner (amber, replace icon): "A newer official order applies to your class and date." Timeline: older (your circular) → newer (successor) with the relation basis; if basis is curator reading, show "our reading of how these orders relate" |
-| J-7 | **UNVERIFIED** | Banner (slate, question icon): "We could not find this in our saved orders. This does not mean it is false." Shows "What our saved orders say for your date" (if any) with the explicit line "This is not a statement that school is open or closed." Lookalike hint if present. Suggests: check the school and the district page |
+| J-7 | **UNVERIFIED** | Banner (slate, question icon): "We could not find this in our saved orders. This does not mean it is false." Shows "What our saved orders say for your date" (if any) with the explicit line "This result does not determine the school's operating status." Lookalike hint if present. Suggests: check the school and the district page |
 | J-8 | **REVIEW_REQUIRED** | Banner (violet, eye icon): "We could not read this clearly enough." Lists the specific reason in plain words (blurry, date missing, several orders in one image, class unclear) + "Retake the photo" tips and a button to upload again |
 | J-9 | **NOT_APPLICABLE** | Banner (blue-grey, map-pin icon): "This order is for [another district / other classes / another school type], not your selection." Shows what the order covers |
 | J-10 | **Browse saved orders** | `/orders`: timeline of eligible orders with issuer and dates; separate "Reported, not yet verified by us" list for leads; each links to `/orders/:id` |
@@ -83,6 +83,8 @@ Polling: `useQuery` on `/status`: 1.5 s interval for the first 20 s then 3 s; st
 9. **PrivacyActions**: "Delete my upload now" (calls DELETE), "Result is kept for 7 days", share-link not in MVP.
 
 Skeletons per section while loading; on `404` (expired): EmptyState "This result has expired or was deleted".
+
+**Assisted review (BACKEND 6.11):** the correction UI (`POST …/corrections`, `GET …/review`) is **M6**, with the evidence panel and order detail (owner decision, 19 Dec 2026). The M5 result page shows `REVIEW_REQUIRED` from `result` only: the specific reasons in plain words, the fields actually read, unread fields as "not found in your document", and no value presented as confirmed. M5 never renders `review.assistedResult`.
 
 ### 4.4 Orders `/orders` and `/orders/:orderId`
 List: OrderCard per eligible order (issuer, issue date, "classes covered", "validity", "relations"), sorted newest first, with a **Timeline** component that also shows relation arrows ("replaces", "extends") labelled with basis. Leads in a separate collapsed section titled "Reported in the news or listed on the district site, not yet checked by us" with `Not used for verification` chip. Detail: facts table, clauses table (class range, school types, dates, times, quote), relations, source cards, revision history (P1).
@@ -157,10 +159,14 @@ English (**source of truth**) and Hindi (needs review by a native Hindi speaker 
 | `verdict.REVIEW_REQUIRED.title` | We could not read this clearly enough | हम इसे साफ़ तौर पर पढ़ नहीं पाए |
 | `verdict.NOT_APPLICABLE.title` | This order is not for your selection | यह आदेश आपके चयन के लिए नहीं है |
 | `notice.unverified` | This does not mean the circular is false. An official order may exist that we have not saved yet. | इसका मतलब यह नहीं कि परिपत्र ग़लत है। हो सकता है कि कोई आदेश हो जो हमने अभी सहेजा न हो। |
-| `notice.notLive` | We compare with saved copies of official orders. This is not live government verification. | हम सरकारी आदेशों की सहेजी हुई प्रतियों से मिलान करते हैं। यह सरकार द्वारा सीधा सत्यापन नहीं है। |
+| `notice.notLive` | We compare with saved copies of official orders, not with the government directly. Saved copies can be out of date. | हम सरकारी आदेशों की सहेजी हुई प्रतियों से मिलान करते हैं। यह सरकार द्वारा सीधा सत्यापन नहीं है। |
 | `notice.schoolNotices` | Notices issued by your school itself are not covered. Please check with the school. | आपके स्कूल द्वारा जारी सूचनाएँ यहाँ शामिल नहीं हैं। कृपया स्कूल से पूछें। |
 | `notice.independent` | Independent project. Not run by or affiliated with any government. | स्वतंत्र परियोजना। किसी सरकार द्वारा संचालित या उससे संबद्ध नहीं। |
+| `notice.operatingStatus` | This result does not determine the school's operating status. | (Hindi: M6, native review) |
+| `notice.outOfDate` | Saved copies can be out of date. | (Hindi: M6, native review) |
 | `notice.noEndDate` | The order does not state an end date. It stays in force until a newer order says otherwise. (Our reading of the document.) | आदेश में समाप्ति तिथि नहीं दी गई है। यह नए आदेश तक लागू माना जाता है। (दस्तावेज़ की हमारी व्याख्या।) |
+
+Wording note (owner decision, 19 Dec 2026): earlier drafts of J-1, J-7, `notice.notLive` and 10.4 used "school is open" and "live", which the forbidden-claims lint rejects. They were replaced by the two sentences above; the lint is unchanged and a test checks that the old wordings stay rejected. The Hindi `notice.notLive` text is revised with the M6 native review.
 
 Reason-code copy: every `ReasonCode` and `WarningCode` has a plain-language key `reason.<CODE>` in both languages (completeness is a unit test: the key set equals the enum set). Copy must state *what we found*, never *what to conclude about school*.
 
@@ -232,7 +238,7 @@ Minimum text size 14 px; the user can zoom to 200% without horizontal scrolling.
 1. The word list in §1 never appears in any locale file.
 2. Verdict banner colour map is exhaustive and `MATCH` is the only green.
 3. `UNVERIFIED`/`REVIEW_REQUIRED` banners always include the "does not mean false" / "check the original" sentence.
-4. Any page that shows applicable orders includes "This is not a statement about whether school is open or closed."
+4. Any page that shows applicable orders includes "This result does not determine the school's operating status." (`notice.operatingStatus`)
 5. IndexStatusBadge shows an amber stale style when `isStale`.
 6. No analytics or third-party scripts. No cookies set by the app.
 7. Result pages contain no primary action that suggests acting on the verdict (for example no "Share as verified").

@@ -6,13 +6,14 @@
   },
   "notice": {
     "independent": "Independent project. Not run by or affiliated with any government.",
-    "notLive": "We compare with saved copies of official orders. The government does not check your circular through this site, and saved copies can be out of date.",
+    "notLive": "We compare with saved copies of official orders, not with the government directly. Saved copies can be out of date.",
     "unverified": "This does not mean the circular is false. An official order may exist that we have not saved yet.",
     "schoolNotices": "Notices issued by your school itself are not covered. Please check with the school.",
     "noEndDate": "The order does not state an end date. It stays in force until a newer order says otherwise. (Our reading of the document.)",
-    "notAboutSchoolDay": "This is not a statement about school being open or closed.",
     "checkOriginal": "Please check the original circular and the official page.",
-    "notRanked": "We do not rank orders. If two apply, check both."
+    "notRanked": "We do not rank orders. If two apply, check both.",
+    "outOfDate": "Saved copies can be out of date.",
+    "operatingStatus": "This result does not determine the school's operating status."
   },
   "verdict": {
     "MATCH": {
@@ -117,5 +118,38 @@
     "COMPLETE": "Done",
     "FAILED": "Could not finish",
     "stillWorking": "Still working…"
+  },
+  "shell": {
+    "skipToContent": "Skip to main content",
+    "homeLink": "Kal School Hai? home",
+    "primaryNav": "Main",
+    "savedOrders": "Saved orders",
+    "howItWorks": "How it works",
+    "checkCircular": "Check a circular",
+    "footerNav": "Footer",
+    "privacy": "Privacy",
+    "about": "About",
+    "aiUse": "How AI is used",
+    "credit": "Built for WeMakeDevs × AWS Winter Hacks 2026. Open source."
+  },
+  "page": {
+    "home": "Kal School Hai?",
+    "check": "Check a circular",
+    "result": "Your result",
+    "orders": "Saved orders",
+    "order": "Saved order",
+    "about": "How it works",
+    "privacy": "Privacy and disclaimer",
+    "comingSoon": "This page is not built yet."
+  },
+  "notFound": {
+    "title": "Page not found",
+    "body": "There is no page at this address.",
+    "home": "Go to the home page"
+  },
+  "routeError": {
+    "title": "Something went wrong",
+    "body": "This page could not be shown. Please reload or go back to the home page.",
+    "home": "Go to the home page"
   }
 }

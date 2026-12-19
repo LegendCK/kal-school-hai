@@ -57,8 +57,14 @@ describe('product-rule safeguards on copy (FRONTEND 10, TESTING 9)', () => {
     expect(en.verdict.REVIEW_REQUIRED.notMeaning).toMatch(/does not mean the circular is false/);
     expect(en.verdict.REVIEW_REQUIRED.notMeaning).toMatch(/check the original/);
   });
-  it('10.4: the "not a statement about school being open or closed" line exists', () => {
-    expect(en.notice.notAboutSchoolDay).toMatch(/not a statement about school being open or closed/);
+  it('10.4: the operating-status line is the owner-approved sentence', () => {
+    expect(en.notice.operatingStatus).toBe("This result does not determine the school's operating status.");
+    expect(en.notice.outOfDate).toBe('Saved copies can be out of date.');
+    expect(en.notice.notLive).toContain('Saved copies can be out of date.');
+  });
+  it('the spec wordings replaced by owner decision are still rejected by the scan', () => {
+    const rejected = ['We never say school is open.', 'This is not a statement about whether school is open or closed.', 'Saved copies, not live.'];
+    for (const s of rejected) expect([...FORBIDDEN, /\blive\b/i].some((re) => re.test(s)), s).toBe(true);
   });
   it('the independence disclaimer is the exact FRONTEND 1 sentence', () => {
     expect(en.notice.independent).toBe('Independent project. Not run by or affiliated with any government.');

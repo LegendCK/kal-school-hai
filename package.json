@@ -6,12 +6,14 @@
   "license": "MIT",
   "type": "module",
   "engines": { "node": ">=22.12" },
-  "workspaces": ["packages/*", "services/*"],
+  "workspaces": ["packages/*", "services/*", "apps/*"],
   "scripts": {
     "test": "vitest run",
     "test:golden": "vitest run tests/golden",
     "test:lint-claims": "vitest run tests/lint",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
+    "dev:web": "npm run dev -w @ksh/web",
+    "build:web": "npm run build -w @ksh/web",
     "lint": "eslint .",
     "corpus:validate": "tsx scripts/corpus-validate.ts",
     "dev:server": "tsx scripts/dev-server.ts"

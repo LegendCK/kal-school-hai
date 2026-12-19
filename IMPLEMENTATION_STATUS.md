@@ -18,8 +18,26 @@ Scope (ROADMAP §3 M5 row, §3.1 step 5): Vite app, routes, upload page with in-
 - Tests: `tests/web/api-client.test.ts` (11, against `createLocalApp` through a fetch adapter: upload → create → status → MATCH, delete then 404, pause 503, rate limit 429 with Retry-After, validation 400, malformed and network failures); `tests/web/copy-and-verdicts.test.ts` (16: key sets equal the shared enums, FRONTEND 10.1-10.4, verdict map). The forbidden-claims source scan now includes `apps/web/src`; its phrase list moved unchanged to `tests/lint/forbidden.ts`.
 - Mutation check: putting forbidden wording into the copy and a green colour on NOT_APPLICABLE made 4 tests fail; both changes were reverted.
 - Run (Node v26.15.1): tsc 0 errors; `npx vitest run` 36 files, 667 passed, 20 todo, 0 failed; corpus 0 errors.
-- Copy differs from spec text where the spec's own wording breaks the forbidden-claims lint: J-1 "We never say school is open" and 10.4 "whether school is open or closed" contain `school is open`, and "not live" contains `live`. The copy uses "not a statement about school being open or closed" and "saved copies can be out of date". The owner should confirm this.
+- Copy differed from the spec where the spec's own wording breaks the forbidden-claims lint; resolved by owner decision in slice 2 (below).
 
+
+### Slice 2: dependencies and application shell (owner-approved, 19 Dec 2026)
+
+- **Owner decisions applied:**
+  - OCR stays as CLAUDE.md states: PDF text layer, Tesseract.js `eng+hin`; no Textract or PaddleOCR.
+  - Wording: "This result does not determine the school's operating status." and "Saved copies can be out of date." are in the copy and in FRONTEND J-1, J-7, 7 and 10.4. The lint is unchanged, and a test checks that the old spec wordings stay rejected.
+  - The correction UI moves to M6: ROADMAP M5/M6 rows, TESTING 12, FRONTEND 4.3 and M3_REVIEW_FOLLOWUPS 2 updated. J-1..J-5 and J-7 were checked: none uses corrections.
+- **Dependencies:** new workspace `apps/web` (`@ksh/web`), exact pins from TD-08 and TD-11. Runtime: react, react-dom 19.3.1; react-router 8.5.5; @tanstack/react-query 5.108.9; react-hook-form 7.94.0; i18next 27.2.15 and react-i18next 18.0.3; lucide-react 1.94.0; @fontsource noto-sans 5.3.1 and devanagari 5.3.2; pdfjs-dist 6.5.438; zod 4.6.7. Dev: vite 8.4.4; @vitejs/plugin-react 6.3.1; tailwindcss and @tailwindcss/vite 4.3.5; @types/react 19.3.4 and @types/react-dom 19.3.0; @testing-library/react 16.3.3 and user-event 14.6.15; jsdom 31.3.0; msw 3.0.12; @playwright/test 1.66.1. Installed with the browser download skipped: Chromium waits for the e2e slice. Not installed yet: `@axe-core/playwright` (M6 gate) and `eslint-plugin-jsx-a11y` (ESLint deferred). Lockfile: 123 packages added; every one of the 285 earlier entries is kept at its earlier version; one copy each of vite, react and zod.
+- **Shell:**
+  - `AppShell`: skip link, header with the bilingual text mark and nav, footer with Privacy, About, AI-use link, disclaimer and credit, and `<main id="main">`.
+  - `DisclaimerBar`: full; compact on result pages.
+  - `RouteErrorBoundary`: never shows error text.
+  - Routes: all of FRONTEND 2, with placeholder pages (one `h1` each) and a not-found page; providers for i18n (English only) and TanStack Query; Tailwind v4 `@theme` tokens from FRONTEND 8.1.
+  - Deferred to their slices: IndexStatusBadge (landing) and the language toggle (M6, with Hindi).
+- **Vite:** `/v1` is proxied to the dev server at 127.0.0.1:8787. `KSH_API_TARGET` may change the port, but a non-local target is refused. The server binds to 127.0.0.1.
+- **Tests:** a Vitest `web` project (jsdom, same no-AWS preload) runs `apps/web/src/App.test.tsx` (23: landmarks, skip link first in tab order, nav and footer links, full and compact disclaimer, no cookies, one `h1` per route, 4 not-found paths, navigation, no forbidden wording rendered, error boundary, T1 environment scrub, which passed with `AWS_PROFILE=default` set). `tests/web/vite-config.test.ts` (6) covers the proxy. Mutation check: an always-full disclaimer, no `*` route and a remote proxy target made 5 + 3 tests fail; all reverted.
+- **Run (Node v26.15.1):** `npm run typecheck` (root and `apps/web`) 0 errors; `npx vitest run` 38 files, 706 passed, 20 todo, 0 failed; corpus 0 errors; engine coverage 99.28 / 96.45 / 100 / 100; `npm run build:web` passed (JS 352 kB, 111 kB gzip, within the 150 kB budget).
+- **Against the local backend:** with `npm run dev:server` and `npm run dev:web`, Vite served the app, and `/v1/health` (200, `adapters: memory`, `region: null`), `/v1/districts/UP-LKO/index-status` (200) and an unknown verification (404 `NOT_FOUND`) reached the dev server through the proxy. Both servers were stopped afterwards. In-browser rendering has been checked only in jsdom so far; Chromium checks come with the Playwright slice.
 ---
 
 ## M4: local backend (branch `m4-backend`, from M3 closeout `8b34843`; accepted and merged into `main`)
@@ -126,7 +144,7 @@ Date: 2026-12-19 (IST). Local only: no AWS call, no deployment, no cloud resourc
 - Flags: only `pause` is acted on; the SSM flags adapter, `dailyCap` and `retainUploads` come with deployment.
 - No optimistic concurrency on corrections: two simultaneous entries for one verification can lose one. The in-memory idempotency key does not expire after 24 h. There is no OCR cache (`ocrCacheHit` is always false).
 - Corrections are anonymous (`enteredBy` is self-described). There is no reviewer authentication yet.
-- The UI for review is M5. Calibration thresholds stay provisional.
+- The UI for review was planned for M5; it is now M6 (owner decision, 19 Dec 2026). Calibration thresholds stay provisional.
 
 ---
 
