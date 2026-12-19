@@ -20,6 +20,7 @@ A parent uploads a photo or one-page PDF of a school circular, picks a class, sc
 | [TESTING_STRATEGY.md](TESTING_STRATEGY.md) | Test pyramid, **fixture matrix**, contract, cost, security tests | §5, §8, §12 |
 | [COST_AND_SECURITY.md](COST_AND_SECURITY.md) | Service classification, **limits**, threat model, cost estimate | §2, §3, §4, §5 |
 | [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) | Milestones M0..M8, cut order, submission checklist | §2, §3 |
+| [M3_0_PDF_PAGE_DESIGN.md](M3_0_PDF_PAGE_DESIGN.md) | Multi-page PDF reading: text layer per page, Tesseract for the rest, whole-document limits, affected contracts | §2–§6 |
 | [AWS_COMPLIANCE_AUDIT.md](AWS_COMPLIANCE_AUDIT.md) | Winter Hacks "Build with AWS" audit: verdicts, **region comparison**, request flows, tasks T-01..T-20, checks AWS-01..AWS-12, **3-minute demo script** | §1, §2, §4, §6, §7 |
 
 ## 3. Binding decisions (read these first)

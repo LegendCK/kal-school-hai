@@ -87,6 +87,8 @@ Duplicate detection: OCR cache `ocr/<sha256>.json`; hit ⇒ skip OCR (and any pa
 
 ### 4.2 OCR processing matrix
 
+> **Being replaced (M3-0, 19 Dec 2026):** PDFs of any length up to the limits are read page by page (embedded text where it passes the quality checks, Tesseract.js `hin+eng` for the rest); see [M3_0_PDF_PAGE_DESIGN.md](M3_0_PDF_PAGE_DESIGN.md). The rows below describe the API as it stands until M4/M5 implement contracts C5–C11.
+
 | Input | Default path (`tesseract`) | Optional path (`textract`, off by default) |
 |---|---|---|
 | JPG / PNG / WebP, Hindi, English or mixed | `tesseract.js` with `hin+eng` traineddata from the bundle (`langPath`, no download), page segmentation mode auto; word confidences kept | `DetectDocumentText` with bytes |
