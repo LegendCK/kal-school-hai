@@ -3,7 +3,9 @@ import type { ClassRange, TimeConstraint, AuthorityId, OrderSchoolCategory } fro
 import {
   AFTERNOON_WORDS,
   AUTHORITY_WORDS,
+  BAJE_WORDS,
   CATEGORY_WORDS,
+  CLASS_PLURAL_WORDS,
   ENGLISH_MONTHS,
   EN_OPERATOR_BEFORE_TIME,
   HINDI_MONTHS,
@@ -11,6 +13,8 @@ import {
   INSTRUCTION_KEYWORDS,
   LUCKNOW_WORDS,
   MORNING_WORDS,
+  NEGATION_AFTER,
+  NEGATION_BEFORE,
   OTHER_DISTRICT_WORDS,
   PRE_PRIMARY_WORDS,
 } from './lexicon.js';
@@ -137,10 +141,22 @@ export interface TimeToken {
   meridiem: 'AM' | 'PM' | null;
 }
 
+const BAJE = `(\\s*(?:${BAJE_WORDS.join('|')}))`;
+const MERIDIEM = '(a\\.?\\s?m\\.?|p\\.?\\s?m\\.?)';
+/** "9:30", "9.30", "9 बजे", "9 am". */
+const CLOCK = new RegExp(`(?<![\\d.:/-])(\\d{1,2})(?:[:.](\\d{2}))?(?![\\d])(?!\\.\\d)(?![/-]\\d)\\s*${MERIDIEM}?${BAJE}?`, 'g');
+/**
+ * "0930 बजे": OCR often drops the colon of a time. Four digits are read as HH:MM only when they form a valid clock time
+ * and "बजे" or am/pm follows, so years, phone numbers and dates written without separators are never times.
+ */
+const CLOCK_NO_COLON = new RegExp(`(?<![\\d.:/-])([01]\\d|2[0-3])([0-5]\\d)(?![\\d.:/-])\\s*${MERIDIEM}?${BAJE}?`, 'g');
+
 export function findTimeTokens(text: string): TimeToken[] {
   const out: TimeToken[] = [];
-  const re = /(?<![\d.:/-])(\d{1,2})(?:[:.](\d{2}))?(?![\d])(?!\.\d)(?![/-]\d)\s*(a\.?\s?m\.?|p\.?\s?m\.?)?(\s*बजे)?/g;
-  for (const m of text.matchAll(re)) {
+  const matches = [...text.matchAll(CLOCK)];
+  for (const m of text.matchAll(CLOCK_NO_COLON)) if (m[3] || m[4]) matches.push(m);
+  matches.sort((a, b) => a.index - b.index);
+  for (const m of matches) {
     const hasMinutes = m[2] !== undefined;
     const mer = m[3];
     const baje = m[4];
@@ -191,7 +207,7 @@ export function operatorFor(text: string, tok: TimeToken): Op | null {
   }
   const before = text
     .slice(Math.max(0, tok.start - 30), tok.start)
-    .replace(/(प्रातः|प्रात:|सुबह|पूर्वाह्न|अपराह्न|दोपहर|सायं|शाम)\s*$/, '')
+    .replace(/(प्रातः|प्रात:|सुबह|पूर्वाह्न|अपराह्न|अपराहन|दोपहर|सायं|शाम)\s*$/, '')
     .replace(/\s+(only\s+)?$/, ' ')
     .trimEnd();
   for (const { phrase, op } of EN_OPERATOR_BEFORE_TIME) {
@@ -210,7 +226,7 @@ function constraint(op: Op, t: Parsed<string>): Parsed<TimeConstraint> {
   return { status: 'AMBIGUOUS', value: null, candidates: t.candidates.map((time) => ({ op, time })), start: t.start, end: t.end };
 }
 
-const RANGE_BETWEEN_HI = /^\s*से\s*(प्रातः|प्रात:|सुबह|पूर्वाह्न|अपराह्न|दोपहर|सायं|शाम)?\s*$/;
+const RANGE_BETWEEN_HI = /^\s*से\s*(प्रातः|प्रात:|सुबह|पूर्वाह्न|अपराह्न|अपराहन|दोपहर|सायं|शाम)?\s*$/;
 const RANGE_BETWEEN_EN = /^\s*(to|till|until|upto|up to|-|–)\s*$/;
 
 /** Times stated in one instruction sentence (matching form). */
@@ -249,6 +265,11 @@ export function parseTimes(text: string): TimesParse {
 const ROMAN: Record<string, number> = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10, xi: 11, xii: 12 };
 const LEVEL = '(\\d{1,2}|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii|i)(?![a-z0-9])';
 const CLASS_WORD = '(?:कक्षा|class(?:es)?|std\\.?|standard)';
+/** Class word followed by an optional separator, as in "कक्षा-8" and "Class: 5". */
+const CLASS_LEAD = `${CLASS_WORD}\\s*[-–:]?\\s*`;
+/** A numeric level not part of a date, time or phone number. */
+const NUM_LEVEL = '(?<![\\d.:/-])(\\d{1,2})(?![\\d.:/])';
+const CLASS_PLURAL = `(?:${CLASS_PLURAL_WORDS.join('|')})`;
 const PRE_ALT = PRE_PRIMARY_WORDS.map(esc).join('|');
 const TO = '(?:से|to|till|until|up to|upto|-|–)';
 
@@ -258,21 +279,34 @@ function level(s: string): number | null {
 }
 
 export function parseClassRange(text: string): Parsed<ClassRange> {
-  const pre = new RegExp(`(?:${PRE_ALT})\\s*${TO}\\s*(?:${CLASS_WORD})?\\s*${LEVEL}`);
+  const pre = new RegExp(`(?:${PRE_ALT})\\s*${TO}\\s*(?:${CLASS_LEAD})?${LEVEL}`);
   let m = pre.exec(text);
   if (m) {
     const hi = level(m[1]!);
     if (hi !== null) return { status: 'FOUND', value: { lo: 0, hi }, candidates: [], start: m.index, end: m.index + m[0].length };
   }
-  const range = new RegExp(`${CLASS_WORD}\\s*${LEVEL}\\s*${TO}\\s*(?:${CLASS_WORD})?\\s*${LEVEL}`);
+  const range = new RegExp(`${CLASS_LEAD}${LEVEL}\\s*${TO}\\s*(?:${CLASS_LEAD})?${LEVEL}`);
   m = range.exec(text);
   if (m) {
     const lo = level(m[1]!);
     const hi = level(m[2]!);
     if (lo !== null && hi !== null && lo <= hi) return { status: 'FOUND', value: { lo, hi }, candidates: [], start: m.index, end: m.index + m[0].length };
   }
-  const upTo = new RegExp(`(?:${CLASS_WORD}\\s*${LEVEL}\\s*तक)|(?:(?:up to|upto|till)\\s*${CLASS_WORD}\\s*${LEVEL})`);
+  // Level first, class word after: "1 से 8 तक की कक्षाएं".
+  const rangeAfter = new RegExp(`${NUM_LEVEL}\\s*${TO}\\s*${NUM_LEVEL}\\s*तक\\s*(?:की|के)\\s*${CLASS_PLURAL}`);
+  m = rangeAfter.exec(text);
+  if (m) {
+    const lo = level(m[1]!);
+    const hi = level(m[2]!);
+    if (lo !== null && hi !== null && lo <= hi) return { status: 'FOUND', value: { lo, hi }, candidates: [], start: m.index, end: m.index + m[0].length };
+  }
+  // "12 तक की कक्षाओं" does not say whether pre-primary is included, exactly like "कक्षा 12 तक" (N-4).
+  // Not when the number ends a range that was rejected above ("8 से 1 तक की कक्षाएं" is not "up to class 1").
+  const upToAfter = new RegExp(`(?<!(?:से|to|-|–)\\s*)${NUM_LEVEL}\\s*तक\\s*(?:की|के)\\s*${CLASS_PLURAL}`);
+  const ua = upToAfter.exec(text);
+  const upTo = new RegExp(`(?:${CLASS_LEAD}${LEVEL}\\s*तक)|(?:(?:up to|upto|till)\\s*${CLASS_LEAD}${LEVEL})`);
   m = upTo.exec(text);
+  if (!m && ua) m = ua;
   if (m) {
     const n = level((m[1] ?? m[2])!);
     if (n !== null) {
@@ -280,7 +314,7 @@ export function parseClassRange(text: string): Parsed<ClassRange> {
       return { status: 'AMBIGUOUS', value: null, candidates: [{ lo: 0, hi: n }, { lo: 1, hi: n }], start: m.index, end: m.index + m[0].length };
     }
   }
-  const single = new RegExp(`${CLASS_WORD}\\s*${LEVEL}`);
+  const single = new RegExp(`${CLASS_LEAD}${LEVEL}`);
   m = single.exec(text);
   if (m) {
     const n = level(m[1]!);
@@ -295,6 +329,8 @@ export function parseClassRange(text: string): Parsed<ClassRange> {
 
 const CATEGORY_ORDER: OrderSchoolCategory[] = ['GOVERNMENT', 'AIDED', 'PRIVATE_RECOGNISED'];
 
+const CATEGORY_PHRASES = CATEGORY_WORDS.flatMap(({ category, words }) => words.map((w) => ({ category, w }))).sort((a, b) => b.w.length - a.w.length);
+
 export function parseSchoolCategories(text: string): Parsed<OrderSchoolCategory[]> {
   // Authority names contain category-like words ("बेसिक शिक्षा अधिकारी"); remove them first.
   let t = text;
@@ -303,14 +339,14 @@ export function parseSchoolCategories(text: string): Parsed<OrderSchoolCategory[
   let all = false;
   let start = -1;
   let end = -1;
-  for (const { category, words } of CATEGORY_WORDS) {
-    for (const w of words) {
-      const i = findPhrase(t, w);
-      if (i < 0) continue;
+  // Longest phrase first, and each match is masked, so "गैर सरकारी" (non-government) is not also read as "सरकारी".
+  for (const { category, w } of CATEGORY_PHRASES) {
+    for (let i = findPhrase(t, w); i >= 0; i = findPhrase(t, w, i + w.length)) {
       if (category === 'ALL') all = true;
       else specific.add(category);
       start = start < 0 ? i : Math.min(start, i);
       end = Math.max(end, i + w.length);
+      t = t.slice(0, i) + ' '.repeat(w.length) + t.slice(i + w.length);
     }
   }
   // Specific categories win over an "all boards" phrase: boards are not school categories (N-5).
@@ -361,22 +397,35 @@ export function parseDistrict(text: string): Parsed<'UP-LKO' | 'OTHER'> {
 export function parseInstructionType(text: string, hasTime: boolean): Parsed<'CLOSED' | 'REVISED_TIMING' | 'ONLINE_PERMITTED'> {
   const found = new Set<'CLOSED' | 'REVISED_TIMING' | 'ONLINE_PERMITTED'>();
   let start = -1;
+  let negated = false;
   for (const { type, words } of INSTRUCTION_KEYWORDS) {
     for (const w of words) {
       const i = findPhrase(text, w);
       if (i >= 0) {
         found.add(type);
         if (start < 0 || i < start) start = i;
+        if (type !== 'REVISED_TIMING' && isNegated(text, i, i + w.length)) negated = true;
       }
     }
   }
   if (hasTime) found.add('REVISED_TIMING');
   if (found.size === 0) return absent();
+  // "अवकाश नहीं रहेगा" / "will not be closed": the type cannot be read as stated; never as CLOSED or ONLINE.
+  if (negated) return { status: 'AMBIGUOUS', value: null, candidates: [...found], start, end: start + 1 };
   if (found.size === 1) {
     const v = [...found][0]!;
     return { status: 'FOUND', value: v, candidates: [], start, end: start + 1 };
   }
   return { status: 'AMBIGUOUS', value: null, candidates: [...found], start, end: start + 1 };
+}
+
+/** A keyword negated in its own clause: "नहीं" within the next two words, or "not"/"no" just before it. */
+function isNegated(text: string, start: number, end: number): boolean {
+  const after = text.slice(end, end + 24).split(/[,।;.|]/)[0]!;
+  const afterWords = after.trim().split(/\s+/).slice(0, 3);
+  if (afterWords.some((w) => NEGATION_AFTER.includes(w))) return true;
+  const before = text.slice(Math.max(0, start - 16), start);
+  return new RegExp(`(?<![a-z])(${NEGATION_BEFORE.join('|')})\\s+(be\\s+)?$`).test(before);
 }
 
 // ---------- N-7 / N-10 order numbers ----------
@@ -391,10 +440,14 @@ export interface OrderNumberParse {
 export function parseOrderNumber(text: string): OrderNumberParse {
   const re = /(पत्रांक|पत्र संख्या|आदेश संख्या|letter no\.?|order no\.?|ref\.?\s?no\.?|no\.)\s*[:\-–]?\s*([^\s,;।]+(?:\s*\/\s*[^\s,;।]+)*)/;
   const m = re.exec(text);
-  if (!m || !/\d/.test(m[2]!)) return { status: 'ABSENT', raw: null, start: -1, end: -1 };
+  // A "0" written after a Devanagari letter is an abbreviation mark (ओ0एस0डी0 = O.S.D.), not a digit.
+  const realDigits = (v: string) => /\d/.test(v.replace(/(?<=[\u0900-\u097F])0/g, ''));
+  if (!m || !realDigits(m[2]!)) return { status: 'ABSENT', raw: null, start: -1, end: -1 };
   let raw = m[2]!.replace(/\s+/g, '');
   const after = text.slice(m.index + m[0].length, m.index + m[0].length + 14);
-  const partial = /(…|\.\.\.|\?|\[|_{2,})/.test(raw) || /^\s*(…|\.\.\.|\(illegible\)|\[illegible\]|अपठनीय)/.test(after) || /[/-]$/.test(raw);
+  // Under a Hindi label, a first segment of Latin letters only is OCR noise where the (often handwritten) number was.
+  const noisyLead = /^[\u0900-\u097F]/.test(m[1]!) && /^[a-z]+$/.test(raw.split('/')[0]!);
+  const partial = noisyLead || /(…|\.\.\.|\?|\[|_{2,})/.test(raw) || /^\s*(…|\.\.\.|\(illegible\)|\[illegible\]|अपठनीय)/.test(after) || /[/-]$/.test(raw);
   raw = raw.replace(/[.।]+$/, '');
   // N-10: a partly legible number is never normalised and never an anchor.
   return { status: partial ? 'PARTIAL' : 'FULL', raw, start: m.index, end: m.index + m[0].length };
