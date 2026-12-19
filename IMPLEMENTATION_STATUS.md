@@ -127,13 +127,33 @@ Calibration run on the owner's two circulars (local, `eng+hin`; samples stay git
 
 Two documents are not a calibration: thresholds stay provisional and nothing here shows the extractor or OCR is calibrated.
 
+### M3 review follow-ups (19 Dec 2026)
+
+Details: [docs/M3_REVIEW_FOLLOWUPS.md](docs/M3_REVIEW_FOLLOWUPS.md).
+
+- **Sample identity:** `circular2.jpg` (DM Lucknow, 10-01-2024, handwritten ref. `20/ओ0एस0डी0/2024`) is **not** Fixture B (BSA Lucknow, `7544/2022-23`, 01-01-2023). It is in no corpus record. `circular1.png` is Fixture A's order by content; byte identity is unproven (an image, not the PDF; no fixture hash recorded). No fixture fact changed. Open question for the owner: Fixture B's listing slug says "dm-order" while its issuer is the BSA.
+- **Real-sample test:** `circular2.jpg` is now verified against an empty index, so it is never compared with Fixture B.
+- **District provenance (rule change):** web addresses and e-mails are no longer district evidence; the span is the whole word. `district.test.ts`: before the fix 7 failed | 1 passed; after, 9 passed (one AMBIGUOUS guard added for coverage). Mutation "web addresses not masked" -> 6 failed | 434 passed. On the real samples the district now comes from the order text (`लखनऊ` on the letterhead or signature line), no longer from `www.lucknow.nic.in`.
+- **Engine version:** `engine-1.0.0` → `engine-1.1.0`. BACKEND 6.1 requires a bump for any rule change; the M3 extractor commit had not done it.
+- **Proposals, not implemented:** human-review workflow with separate `OCR_EXTRACTED` / `USER_ENTERED` / `SOURCE_VERIFIED` origins; optional `ExtractedDocument.exceptions` (contract C12); calibration plan (≥ 30 documents, held-out set, zero false definite verdicts).
+
+Validation after these changes:
+
+```
+npx tsc -p tsconfig.json --noEmit     -> exit 0
+npx vitest run                        -> Test Files 22 passed (22) | Tests 440 passed (440)
+M1 suites only                        -> 13 files, 339 passed
+npm run corpus:validate               -> 2 orders, 2 provenance supplements, 0 errors, 0 warnings
+Engine coverage (stmts/branch/funcs/lines): 99.29 / 96.16 / 100 / 100   (M1 recorded: 99.2 / 95.87 / 100 / 100)
+```
+
 ### Not done / limitations
 
 - Calibration (M3-7) of `OCR_MEAN_MIN_TESSERACT` / `OCR_FIELD_MIN_TESSERACT`: two real samples are not enough; thresholds stay provisional.
 - Handwritten reference numbers and dates are never read, so real orders like the two samples end in REVIEW until a reviewer or a typed copy supplies them.
-- Exceptions are recognised and kept out of instructions, but `ExtractedDocument` has no field to return them (a contract change, not made).
+- Exceptions are recognised and kept out of instructions, but `ExtractedDocument` has no field to return them yet, so they are not returned (proposal C12 in M3_REVIEW_FOLLOWUPS §3, pending approval).
 - Dates written without separators (`13012024`) are not parsed; spelled-out Hindi numbers (`तेरह`) are not parsed.
-- The district can be taken from a URL (`www.lucknow.nic.in`) when that is the first mention (pre-existing M1 behaviour).
+- A district named only in the distribution list still counts as the order's district.
 - "Classes I to VIII" in a sans-serif font is read as "Classes | to VIII"; not corrected (evidence is never rewritten).
 - Browser side (PDF.js render, upload set) and the worker handler: M4/M5.
 - tesseract.js returns no worker handle until start-up finishes, so a start-up that hangs cannot be terminated, only abandoned after the timeout.
