@@ -8,7 +8,32 @@ Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** 
 
 ## M1: scaffold + shared + engine + fixtures + golden tests (branch `m1-engine`)
 
-Date: 2026-12-19 (IST). Status: **M1 exit criteria pass locally after the remediation pass below. Awaiting owner approval before merging to `main` and tagging `m1-pass`.**
+Date: 2026-12-19 (IST). Status: **M1 passed. Merged to `main` and tagged `m1-pass` with owner approval, and pushed to GitHub.** M2 has not been started.
+
+### Merge, tag and push (owner-approved)
+
+| Item | Value |
+|---|---|
+| Validated branch head | `m1-engine` = `c8024309ef1d2ac42a95d66c4cde84613f897069` (checked before merging) |
+| Pre-merge state | Working tree clean. `git fetch`: the remote `origin` (`github.com/LegendCK/kal-school-hai`) was **empty** (no branches, no tags), and there was no local `main`: the first commit had been made directly on `m1-engine`. With owner approval, `main` was created at `d82d74b` (the specification-docs commit, before any M1 code), then merged |
+| Merge | `git merge --no-ff m1-engine` → merge commit **`7af04aaa57d7d43f2630176bd1ca037d98694798`** (parents `d82d74b`, `c802430`). No history rewritten. The merge tree equals `c802430`'s tree (`e1c41ac…`) |
+| Tag | Annotated `m1-pass` (tag object `c32dd49d918f8fd0515e5105f03208c82227a9bb`) → `7af04aa` |
+| Push | `git push origin main` (`[new branch]`) and `git push origin m1-pass` (`[new tag]`). No force. `m1-engine` itself was not pushed |
+| Remote check (`git ls-remote origin`) | `refs/heads/main` = `7af04aa…`; `refs/tags/m1-pass` = `c32dd49…`, `^{}` = `7af04aa…`; remote `HEAD` = `main` |
+| Secrets check before the first push | Every tracked file in all history, and every commit message, scanned for keys, private keys, tokens and email addresses: no matches. No `.env`, credentials, `node_modules`, `.aws-sam` or `samples/real` paths are tracked |
+
+Validation of merged `main`: a fresh clone of `7af04aa`, Node v26.15.1 / npm 11.21.3:
+
+```
+commit: 7af04aaa57d7d43f2630176bd1ca037d98694798
+ Test Files  13 passed (13)
+      Tests  327 passed (327)
+All files          |    99.2 |    95.87 |     100 |     100 |   (engine: stmts | branch | funcs | lines)
+2 orders, 2 provenance supplements, 0 errors, 0 warnings
+npm_ci_exit=0 vitest_exit=0 tsc_exit=0 corpus_exit=0
+```
+
+This status update is a follow-up docs commit on `main` after the tag; `m1-pass` stays on the merge commit.
 
 ### Toolchain on this machine (recorded, not assumed)
 
