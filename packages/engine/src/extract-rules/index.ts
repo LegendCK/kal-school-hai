@@ -103,21 +103,31 @@ const FILLER = new RegExp(
     .join('|')})(?![a-z\\u0900-\\u097F]))`,
 );
 
-/** True when the office named just before `pos` is the addressee: only names, districts and joiners until "को"/"for". */
-function isAddressed(norm: string, pos: number): boolean {
+/**
+ * When the office named just before `pos` is the addressee (only names, districts and joiners until "को"/"for"),
+ * the end of the addressing word; otherwise -1.
+ */
+function addressedEnd(norm: string, pos: number): number {
   let rest = norm.slice(pos, pos + 160);
+  let at = pos;
   for (let guard = 0; guard < 20; guard++) {
     const m = FILLER.exec(rest);
     if (!m || m[0].length === 0) break;
     rest = rest.slice(m[0].length);
+    at += m[0].length;
   }
-  return ADDRESSED_WORDS.some((w) => findPhrase(rest, w) === 0);
+  const w = ADDRESSED_WORDS.find((a) => findPhrase(rest, a) === 0);
+  return w === undefined ? -1 : at + w.length;
 }
+
+const DISTRICT_NAME = new RegExp(
+  `(?<![a-z\\u0900-\\u097F])(?:${DISTRICT_SUFFIX_WORDS.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![a-z\\u0900-\\u097F])`,
+  'g',
+);
 
 /** A signature line holds an office and nothing else but the district, an officer's name in brackets and punctuation. */
 function isSignatureLine(line: string): boolean {
-  let rest = line.replace(/\([^)]*\)/g, ' ');
-  for (const w of DISTRICT_SUFFIX_WORDS) rest = rest.split(w).join(' ');
+  let rest = line.replace(/\([^)]*\)/g, ' ').replace(DISTRICT_NAME, ' ');
   rest = rest.replace(/[\s,।|.:;\-–/]+/g, ' ').trim().replace(/^(जिला|district)\s+/, '');
   return AUTHORITY_PHRASES.some((w) => rest === w || rest === `जिला ${w}`);
 }
@@ -271,7 +281,8 @@ export function extractRules(ocr: OcrDocument): RuleExtraction {
 
   // Authority: the issuing office in the letterhead, cross-checked with the signature block. Offices that are
   // addressed ("... लखनऊ को अनुपालनार्थ", "... for information") or listed in the distribution list are recipients.
-  const hits = findAuthorities(norm).filter((h) => !isAddressed(norm, h.end));
+  const allHits = findAuthorities(norm);
+  const hits = allHits.filter((h) => addressedEnd(norm, h.end) < 0);
   const lineOf = (pos: number) => t.lines.find((l) => l.start <= pos && pos < l.end);
   const onSignatureLine = (h: (typeof hits)[number]) => {
     const l = lineOf(h.start);
@@ -312,7 +323,17 @@ export function extractRules(ocr: OcrDocument): RuleExtraction {
     orderNumber = { ...t.field({ status: 'FOUND', value: on.raw!, candidates: [], start: on.start, end: on.end }), status: 'ABSENT', value: null };
   } else orderNumber = emptyField();
 
-  const district = parseDistrict(norm);
+  // District (jurisdiction): read from the letterhead, the operative text (including a statement such as "जनपद
+  // लखनऊ के समस्त विद्यालयों") and the signature. The distribution list, apart from its signature lines, and offices
+  // the order is addressed to name recipients, not the district the order governs. Masked text keeps its offsets.
+  const notJurisdiction: Span[] = allHits.flatMap((h) => {
+    const end = addressedEnd(norm, h.end);
+    return end < 0 ? [] : [{ start: h.start, end }];
+  });
+  for (const l of t.lines) if (l.start >= distributionStart && !isSignatureLine(lineText(t, l))) notJurisdiction.push(l);
+  let districtText = norm;
+  for (const m of notJurisdiction) districtText = districtText.slice(0, m.start) + ' '.repeat(m.end - m.start) + districtText.slice(m.end);
+  const district = parseDistrict(districtText);
 
   const supersessionReferences = sents.flatMap((s) => {
     const text = norm.slice(s.start, s.end);

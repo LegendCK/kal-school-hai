@@ -48,13 +48,16 @@ export const AUTHORITY_WORDS: { words: string[]; authority: 'DM_LUCKNOW' | 'BSA_
 ];
 
 export const LUCKNOW_WORDS = ['लखनऊ', 'lucknow'];
-/** District names that follow an office's title ("जिलाधिकारी, लखनऊ"). */
-export const DISTRICT_SUFFIX_WORDS = [...LUCKNOW_WORDS];
 export const OTHER_DISTRICT_WORDS = [
   'kanpur', 'कानपुर', 'lakhimpur', 'लखीमपुर', 'barabanki', 'बाराबंकी', 'unnao', 'उन्नाव', 'sitapur', 'सीतापुर',
   'raebareli', 'rae bareli', 'रायबरेली', 'hardoi', 'हरदोई', 'prayagraj', 'प्रयागराज', 'varanasi', 'वाराणसी',
   'gorakhpur', 'गोरखपुर', 'agra', 'आगरा', 'meerut', 'मेरठ', 'ghaziabad', 'गाजियाबाद', 'noida', 'नोएडा',
 ];
+/**
+ * District names, and the qualifiers that follow them ("कानपुर नगर", "कानपुर देहात"), that can follow an office's
+ * title ("जिलाधिकारी, लखनऊ"). Any district, not only Lucknow: an office of another district can be addressed or sign.
+ */
+export const DISTRICT_SUFFIX_WORDS = [...LUCKNOW_WORDS, ...OTHER_DISTRICT_WORDS, 'नगर', 'nagar', 'देहात', 'dehat'];
 
 export const INSTRUCTION_KEYWORDS: { type: 'CLOSED' | 'REVISED_TIMING' | 'ONLINE_PERMITTED'; words: string[] }[] = [
   { type: 'ONLINE_PERMITTED', words: ['ऑनलाइन', 'online'] },

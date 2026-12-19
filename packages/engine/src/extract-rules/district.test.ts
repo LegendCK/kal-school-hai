@@ -49,3 +49,62 @@ describe('district comes from the order text, not from web addresses', () => {
     expect(parseDistrict('जनपद कानपुर में').value).toBe('OTHER');
   });
 });
+
+// Jurisdiction (owner decision, 19 Dec 2026): a district named only in the distribution (प्रतिलिपि) list, or only in
+// an office the order is addressed to, does not establish which district the order governs. The district comes from
+// the issuing-office heading, the operative text (including an explicit jurisdiction statement) and the signature.
+// When those still name more than one district it stays AMBIGUOUS, and the engine sends it to review (S-2).
+describe('district comes from the heading, operative text and signature, not from the copy list', () => {
+  const copyList = (...entries: string[]) => ['प्रतिलिपि: निम्नलिखित को सूचनार्थ एवं आवश्यक कार्यवाही हेतु प्रेषित।', ...entries];
+  const district = (lines: string[]) => extractRules(ocr(lines)).document.districtMentioned;
+
+  it('a district named only in the copy list does not establish jurisdiction: ABSENT, never OTHER', () => {
+    const d = district(['कार्यालय जिलाधिकारी', 'दिनांक 10.01.2024', body, 'जिलाधिकारी', ...copyList('1. जिलाधिकारी, कानपुर नगर।', '2. मण्डलायुक्त, कानपुर मण्डल।')]);
+    expect(d.status).toBe('ABSENT');
+  });
+
+  it('a Lucknow order copied to another district\'s officers is a Lucknow order', () => {
+    const d = district(['कार्यालय जिलाधिकारी, लखनऊ', 'दिनांक 10.01.2024', body, 'जिलाधिकारी, लखनऊ', ...copyList('1. जिलाधिकारी, कानपुर नगर।', '2. जिला विद्यालय निरीक्षक, कानपुर।')]);
+    expect(d).toMatchObject({ status: 'FOUND', value: 'UP-LKO', lineIds: ['p1-l01'] });
+  });
+
+  it('an office in another district that the order is addressed to does not set the district', () => {
+    const d = district([
+      'कार्यालय जिलाधिकारी, लखनऊ',
+      'दिनांक 10.01.2024',
+      'जिला विद्यालय निरीक्षक, कानपुर को सूचनार्थ प्रेषित।',
+      body,
+    ]);
+    expect(d).toMatchObject({ status: 'FOUND', value: 'UP-LKO' });
+  });
+
+  it('an explicit jurisdiction statement in the operative text sets the district without a district in the heading', () => {
+    const d = district(['कार्यालय जिलाधिकारी', 'दिनांक 10.01.2024', 'जनपद लखनऊ के समस्त विद्यालयों में कक्षा 1 से 8 तक अवकाश घोषित किया जाता है।', ...copyList('1. जिलाधिकारी, कानपुर नगर।')]);
+    expect(d).toMatchObject({ status: 'FOUND', value: 'UP-LKO', lineIds: ['p1-l03'] });
+  });
+
+  it('with no district in the heading or body, the signature after the copy list still counts', () => {
+    const d = district(['कार्यालय जिलाधिकारी', 'दिनांक 10.01.2024', body, ...copyList('1. जिलाधिकारी, कानपुर नगर।'), 'जिलाधिकारी, लखनऊ']);
+    expect(d).toMatchObject({ status: 'FOUND', value: 'UP-LKO', lineIds: ['p1-l06'] });
+  });
+
+  it('English layout: "Copy to" list entries do not count either', () => {
+    const d = district(['Office of the District Magistrate, Lucknow', 'Date 10.01.2024', 'All schools of classes 1 to 8 shall remain closed.', 'Copy to:', '1. District Magistrate, Kanpur Nagar.']);
+    expect(d).toMatchObject({ status: 'FOUND', value: 'UP-LKO' });
+  });
+
+  it('guard: a Lucknow heading with another district in the operative text stays AMBIGUOUS', () => {
+    const d = district(['कार्यालय जिलाधिकारी, लखनऊ', 'दिनांक 10.01.2024', 'जनपद कानपुर के समस्त विद्यालयों में कक्षा 1 से 8 तक अवकाश घोषित किया जाता है।']);
+    expect(d).toMatchObject({ status: 'AMBIGUOUS', candidates: ['UP-LKO', 'OTHER'] });
+  });
+
+  it('another district in the heading and signature stays OTHER with Lucknow offices in the copy list', () => {
+    const d = district(['कार्यालय जिलाधिकारी, कानपुर नगर', 'दिनांक 10.01.2024', body, 'जिलाधिकारी, कानपुर नगर', ...copyList('1. मण्डलायुक्त, लखनऊ मण्डल, लखनऊ।', '2. शिक्षा निदेशक, उ0प्र0, लखनऊ।')]);
+    expect(d).toMatchObject({ status: 'FOUND', value: 'OTHER' });
+  });
+
+  it('guard: a heading district and a different signature district stay AMBIGUOUS', () => {
+    const d = district(['कार्यालय जिलाधिकारी, लखनऊ', 'दिनांक 10.01.2024', body, 'जिलाधिकारी, कानपुर नगर']);
+    expect(d.status).toBe('AMBIGUOUS');
+  });
+});

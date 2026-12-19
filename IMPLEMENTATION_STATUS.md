@@ -135,6 +135,7 @@ Details: [docs/M3_REVIEW_FOLLOWUPS.md](docs/M3_REVIEW_FOLLOWUPS.md).
 - **Real-sample test:** `circular2.jpg` is now verified against an empty index, so it is never compared with Fixture B.
 - **District provenance (rule change):** web addresses and e-mails are no longer district evidence; the span is the whole word. `district.test.ts`: before the fix 7 failed | 1 passed; after, 9 passed (one AMBIGUOUS guard added for coverage). Mutation "web addresses not masked" -> 6 failed | 434 passed. On the real samples the district now comes from the order text (`लखनऊ` on the letterhead or signature line), no longer from `www.lucknow.nic.in`.
 - **Engine version:** `engine-1.0.0` → `engine-1.1.0`. BACKEND 6.1 requires a bump for any rule change; the M3 extractor commit had not done it.
+- **Jurisdiction (owner decision, rule change, `engine-1.2.0`):** the district is read from the letterhead, operative text and signature lines; the distribution list (except signature lines) and addressed offices are masked. Two districts remaining stay `AMBIGUOUS` (review). Tests first: 7 new extractor cases and 1 end-to-end case failed before the change; 2 guards and 1 end-to-end AMBIGUOUS case pass before and after. Mutations: copy list not masked -> 7 failed; addressed offices not masked -> 1 failed; signature lines in the list masked -> 1 failed.
 - **Proposals, not implemented:** human-review workflow with separate `OCR_EXTRACTED` / `USER_ENTERED` / `SOURCE_VERIFIED` origins; optional `ExtractedDocument.exceptions` (contract C12); calibration plan (≥ 30 documents, held-out set, zero false definite verdicts).
 
 Validation after these changes:
@@ -153,7 +154,7 @@ Engine coverage (stmts/branch/funcs/lines): 99.29 / 96.16 / 100 / 100   (M1 reco
 - Handwritten reference numbers and dates are never read, so real orders like the two samples end in REVIEW until a reviewer or a typed copy supplies them.
 - Exceptions are recognised and kept out of instructions, but `ExtractedDocument` has no field to return them yet, so they are not returned (proposal C12 in M3_REVIEW_FOLLOWUPS §3, pending approval).
 - Dates written without separators (`13012024`) are not parsed; spelled-out Hindi numbers (`तेरह`) are not parsed.
-- A district named only in the distribution list still counts as the order's district.
+- An addressee other than the three known office titles is not recognised as addressed, so a district in it still counts (at worst `AMBIGUOUS`, review).
 - "Classes I to VIII" in a sans-serif font is read as "Classes | to VIII"; not corrected (evidence is never rewritten).
 - Browser side (PDF.js render, upload set) and the worker handler: M4/M5.
 - tesseract.js returns no worker handle until start-up finishes, so a start-up that hangs cannot be terminated, only abandoned after the timeout.

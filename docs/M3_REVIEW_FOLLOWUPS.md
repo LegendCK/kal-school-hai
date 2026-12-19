@@ -135,9 +135,24 @@ Separation of the two kinds of information:
 - **Official side (unchanged; already separate):** a corpus order's jurisdiction is the curated `districtCode`; where it was published is `sources[].pageUrl` / `fileUrl`. Nothing derives one from the other.
 - **Upload side:** `districtMentioned` comes only from the order's own words.
 
+### Jurisdiction (owner decision, 19 Dec 2026; implemented, tests first, `engine-1.2.0`)
+
+A district named only in the distribution (`प्रतिलिपि`) list must not establish the order's jurisdiction. The district is read from:
+- the issuing-office heading (letterhead);
+- the operative text, including an explicit jurisdiction statement ("जनपद लखनऊ के समस्त विद्यालयों");
+- signature lines, including one after the distribution list.
+
+Masked before matching (same length, so evidence offsets stay valid):
+- every line from the distribution marker onwards, except signature lines;
+- an office the order is addressed to, from the office title to `को`/`for` (`जिला विद्यालय निरीक्षक, कानपुर को सूचनार्थ`).
+
+If two districts remain, the field is `AMBIGUOUS` and the engine returns `REVIEW_REQUIRED` (`REVIEW_AMBIGUOUS_FIELD`, S-2). The district is never guessed from which mention looks more prominent.
+
+Tests: 9 extractor cases in `district.test.ts` (7 failed before the change; 2 guards passed before and after) and 2 end-to-end cases in `tests/m3/real-style-engine.test.ts` (Lucknow order with Kanpur offices in the copy list stays MATCH, failed before; two districts in the operative text give `REVIEW_AMBIGUOUS_FIELD`).
+
 Remaining (not changed):
-- a district named only in the distribution list still counts;
-- a document with no readable district gives `ABSENT` (S-3, informational), as before.
+- a document whose only district mention is in the copy list now gives `ABSENT` (S-3, informational, as for any order that states no district). A definite verdict still needs the upload to match a corpus order, whose own `districtCode` is curated, so this cannot produce a MATCH for the wrong district;
+- an addressee that is not one of the three known office titles (for example "प्रधानाचार्य, X, कानपुर को") is not recognised as addressed; a district in it still counts, which can only make the field `AMBIGUOUS` (review), never a different `FOUND`, when the heading names Lucknow.
 
 ## 5. Calibration plan
 

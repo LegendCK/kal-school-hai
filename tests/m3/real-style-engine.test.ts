@@ -60,4 +60,20 @@ describe('real-style order through the engine', () => {
     expect(x.document.instructions[0]!.schoolStart.value).toEqual({ op: 'AT_OR_AFTER', time: '09:30' });
     expect(result.verdict).not.toBe('MATCH');
   });
+
+  it('offices of another district in the copy list do not make a Lucknow order NOT_APPLICABLE', () => {
+    const lines = [...order(), '2. जिलाधिकारी, कानपुर नगर को सूचनार्थ।', '3. मण्डलायुक्त, कानपुर मण्डल, कानपुर।'];
+    const { x, result } = runEngine(doc(lines), query);
+    expect(x.document.districtMentioned).toMatchObject({ status: 'FOUND', value: 'UP-LKO' });
+    expect(result.verdict).toBe('MATCH');
+  });
+
+  it('two districts in the operative text: district unknown, REVIEW_REQUIRED with REVIEW_AMBIGUOUS_FIELD', () => {
+    const lines = order();
+    lines[4] = 'जनपद लखनऊ एवं जनपद कानपुर में शीतलहर/घना कोहरा होने के कारण सभी विद्यालयों (समस्त बोर्ड से संचालित विद्यालय) के';
+    const { x, result } = runEngine(doc(lines), query);
+    expect(x.document.districtMentioned.status).toBe('AMBIGUOUS');
+    expect(result.verdict).toBe('REVIEW_REQUIRED');
+    expect(result.reasonCodes).toEqual(['REVIEW_AMBIGUOUS_FIELD']);
+  });
 });
