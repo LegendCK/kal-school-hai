@@ -27,7 +27,7 @@ Engine, verdict rules, M1 tests and the corpus are unchanged (`git diff main -- 
 
 ```
 npx tsc -p tsconfig.json --noEmit        -> exit 0
-npx vitest run                           -> Test Files 18 passed (18) | Tests 393 passed (393)
+npx vitest run                           -> Test Files 18 passed (18) | Tests 393 passed (393)   (at commit c291781; current figures below)
   new: packages/shared/src/document-reading.test.ts 18, tests/m3/document.test.ts 14,
        tests/m3/tesseract.test.ts 7, tests/m3/real-samples.test.ts 2 (skipped where the samples are absent)
 npm run corpus:validate                  -> 2 orders, 2 provenance supplements, 0 errors, 0 warnings
@@ -44,7 +44,7 @@ M4 provider always 'tesseract'                      -> 1 failed | 20 passed
 
 ### OCR findings
 
-Synthetic images (`tests/m3/assets`, reconstructed fixture text, clean renders): see design §10. With `hin+eng` Tesseract misreads Latin digits (`कक्षा 12` → `कक्षा 2` at line confidence 67, which passes the provisional field gate of 60); with `eng+hin` every digit is exact. **Default set to `eng+hin` (same data), pending owner confirmation.**
+Synthetic images (`tests/m3/assets`, reconstructed fixture text, clean renders): see design §10. With `hin+eng` Tesseract misreads Latin digits (`कक्षा 12` → `कक्षा 2` at line confidence 67, which passes the provisional field gate of 60); with `eng+hin` every digit is exact. **Owner decision (19 Dec 2026): default `eng+hin`, configurable through `TESSERACT_LANGS`** (validated at start-up, passed through the provider factory, recorded in `providerVersion`). Based on two real circulars and three synthetic pages only; re-evaluated in calibration.
 
 Owner's official circulars (19 Dec 2026; kept git-ignored in `scripts/bench-ocr/samples/real/`, not redistributed):
 
@@ -60,11 +60,81 @@ Owner's official circulars (19 Dec 2026; kept git-ignored in `scripts/bench-ocr/
 | With a typed date line injected (diagnostic only) | REVIEW_REQUIRED, `REVIEW_MISSING_INSTRUCTION` | REVIEW_REQUIRED, `REVIEW_MISSING_INSTRUCTION` |
 | Time per page (laptop) | ~2.0 s | ~3.7 s |
 
-What this shows: OCR fails safe on both real orders (no wrong definite verdict), but **no real circular gets an answer yet**. Causes, in order: (1) handwritten reference number and date; (2) the M1 rule extractor's patterns fit the reconstructed wording, not the real one ("प्री-प्राइमरी से 12 तक की कक्षाओं", a sentence wrapped over three lines), so no instruction is found even with a readable date and restored colons; (3) OCR drops `:` and `.` inside times and dates; (4) the extractor took the issuer of circular2 from the प्रतिलिपि copy list (`BSA_LUCKNOW`, the order is the DM's). Items 2 and 4 are M1 extractor changes and need owner approval; nothing was changed.
+What this showed (before the extractor changes below): OCR fails safe on both real orders (no wrong definite verdict), but no real circular got an answer. Causes, in order: (1) handwritten reference number and date; (2) the M1 rule extractor's patterns fit the reconstructed wording, not the real one ("प्री-प्राइमरी से 12 तक की कक्षाओं", a sentence wrapped over three lines), so no instruction is found even with a readable date and restored colons; (3) OCR drops `:` and `.` inside times and dates; (4) the extractor took the issuer of circular2 from the प्रतिलिपि copy list (`BSA_LUCKNOW`, the order is the DM's). Items 2 and 4 were then approved by the owner and fixed (next section).
+
+### Real-document compatibility: M1 extractor changes (owner-approved 19 Dec 2026)
+
+Changed: `packages/engine/src/normalize/{index,lexicon}.ts`, `packages/engine/src/extract-rules/index.ts` (rules in BACKEND 5.2 N-3/N-4/N-5/N-8/N-10 and 5.3). `verify`, `ground`, the corpus, every M1 test file and the `m1-pass` tag are unchanged; no M1 test expectation was edited.
+
+| Area | Change |
+|---|---|
+| Class ranges | `प्री-प्राइमरी`; `कक्षा-9`; level-first `1 से 8 तक की कक्षाएं`; `N तक की कक्षाओं` and `कक्षा-N तक` stay AMBIGUOUS (N-4); reversed/out-of-range not read |
+| Times | `0930 बजे` → 09:30 only with `बजे`/`वजे`/am/pm and a valid clock time; `अपराहन`; AFTER vs AT_OR_AFTER unchanged |
+| Categories | Longest phrase first with masking: `गैर सरकारी`/`प्राइवेट` → PRIVATE_RECOGNISED, not GOVERNMENT |
+| Instruction type | Negated closure/online (`अवकाश नहीं`, `not be closed`) → AMBIGUOUS |
+| Layout | Sentence breaks at the title line, numbered/bulleted items and the copy-list marker; copy-list sentences and named-school permissions are not general instructions |
+| Issue date | Website/portal publication dates excluded; unreadable dates stay ABSENT |
+| Order number | Abbreviation zeros (`ओ0एस0डी0`) are not digits; Latin OCR noise under a Hindi label → PARTIAL |
+| Issuer | Addressed and copy-list offices excluded; letterhead compared with the signature line; disagreement AMBIGUOUS; nothing eligible ABSENT |
+
+Regression tests written first and run against the unchanged extractor:
+
+```
+packages/engine/src/extract-rules/real-wording.test.ts (27 at the time)
+  before the fix: 19 failed | 8 passed   (the 8 are guards and negative cases that must not change)
+  after the fix:  29 passed (2 coverage cases added afterwards; one found a bug in the new "up to" form, fixed)
+tests/m3/real-style-engine.test.ts (end to end through verify)
+  before the fix: 4 failed | 1 passed (the negative guard)
+  after the fix:  5 passed
+```
+
+Mutation checks (each applied, full suite run, reverted; `cmp` confirmed restored):
+
+```
+A addressed offices count as issuer               -> 1 failed | 430 passed
+B publication date allowed as issue date          -> 1 failed | 430 passed
+C negation ignored                                -> 1 failed | 430 passed
+D OCR noise accepted as order number              -> 2 failed | 429 passed
+E colonless digits without बजे accepted as time   -> 1 failed | 430 passed
+F exceptions and copy list read as instructions   -> 1 failed | 430 passed
+G signature not compared with letterhead          -> 3 failed | 428 passed
+```
+
+Validation after the changes (portable Node v26.15.1, from `C:\`):
+
+```
+npx tsc -p tsconfig.json --noEmit     -> exit 0
+npx vitest run                        -> Test Files 21 passed (21) | Tests 431 passed (431)
+M1 suites only (golden, synthetic, contract, lint, dev-server, engine unit, adapters) -> 13 files, 339 passed
+npm run corpus:validate               -> 2 orders, 2 provenance supplements, 0 errors, 0 warnings
+Engine coverage (stmts/branch/funcs/lines): 99.28 / 96.23 / 100 / 100   (M1 recorded: 99.2 / 95.87 / 100 / 100)
+  extract-rules 100 / 94.76 / 100 / 100 (M1 94.26 branch) · normalize 99.37 / 96.84 / 100 / 100 (M1 95.18)
+  ground 100 / 98.41 (unchanged) · verify 98.79 / 96.22 (unchanged)
+All files: 92.56 / 88.99 / 90.9 / 94.58 (M1 recorded 91.6 / 88.18 / 89.13 / 93.64)
+```
+
+Calibration run on the owner's two circulars (local, `eng+hin`; samples stay git-ignored):
+
+| | circular1.png | circular2.jpg |
+|---|---|---|
+| OCR read correctly | Letterhead office, title, body text, `12`, signature office, copy list | Body text, all printed digits (`8`, `9`, `12`, `11`, `13`, `2024`), signature office, copy list |
+| OCR lost | Handwritten पत्रांक/दिनांक; colon of `09:30` | Letterhead banner; handwritten पत्रांक/दिनांक; separators in `10:00`, `03:00`, `13.01.2024`; `तेरह` → `तिरह` |
+| Issuer | DM_LUCKNOW (letterhead line, agrees with signature) | DM_LUCKNOW (signature line; copy-list BSA/DIOS excluded; was BSA_LUCKNOW) |
+| Instructions | 1: REVISED_TIMING, classes 0–12, ALL, AFTER 09:30 (matches corpus Fixture A's clause) | 1: CLOSED, classes AMBIGUOUS {0–8 or 1–8}, GOVERNMENT + PRIVATE_RECOGNISED, end date unknown; 2: REVISED_TIMING, classes 9–12, AT 10:00 to AT 15:00, categories unknown |
+| Kept out | — | Named-school permission (item 5 of the copy list) |
+| Unknown | Issue date, order number | Issue date, order number, effective dates |
+| Verdict and why | REVIEW_REQUIRED, `REVIEW_MISSING_ISSUE_DATE`: the engine needs the issue date to anchor the order, and a handwritten date is not inferred | REVIEW_REQUIRED, `REVIEW_MISSING_ISSUE_DATE` for the same reason (the order is also not in the corpus, and its class range is AMBIGUOUS) |
+
+Two documents are not a calibration: thresholds stay provisional and nothing here shows the extractor or OCR is calibrated.
 
 ### Not done / limitations
 
 - Calibration (M3-7) of `OCR_MEAN_MIN_TESSERACT` / `OCR_FIELD_MIN_TESSERACT`: two real samples are not enough; thresholds stay provisional.
+- Handwritten reference numbers and dates are never read, so real orders like the two samples end in REVIEW until a reviewer or a typed copy supplies them.
+- Exceptions are recognised and kept out of instructions, but `ExtractedDocument` has no field to return them (a contract change, not made).
+- Dates written without separators (`13012024`) are not parsed; spelled-out Hindi numbers (`तेरह`) are not parsed.
+- The district can be taken from a URL (`www.lucknow.nic.in`) when that is the first mention (pre-existing M1 behaviour).
+- "Classes I to VIII" in a sans-serif font is read as "Classes | to VIII"; not corrected (evidence is never rewritten).
 - Browser side (PDF.js render, upload set) and the worker handler: M4/M5.
 - tesseract.js returns no worker handle until start-up finishes, so a start-up that hangs cannot be terminated, only abandoned after the timeout.
 - Vitest 5.1.2 still fails every file when run from a lowercase `c:\` working directory (pre-existing).

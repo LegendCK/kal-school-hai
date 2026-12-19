@@ -91,7 +91,7 @@ Duplicate detection: OCR cache `ocr/<sha256>.json`; hit ⇒ skip OCR (and any pa
 
 | Input | Default path (`tesseract`) | Optional path (`textract`, off by default) |
 |---|---|---|
-| JPG / PNG / WebP, Hindi, English or mixed | `tesseract.js` with `hin+eng` traineddata from the bundle (`langPath`, no download), page segmentation mode auto; word confidences kept | `DetectDocumentText` with bytes |
+| JPG / PNG / WebP, Hindi, English or mixed | `tesseract.js` with `eng+hin` traineddata from the bundle (`langPath`, no download), page segmentation mode auto; word confidences kept | `DetectDocumentText` with bytes |
 | PDF, 1 page | The **browser rasterises page 1 to PNG** (pdfjs-dist) and uploads the image; the original PDF is not sent | `StartDocumentTextDetection` + polling; page cap 3 via `pdf-lib` |
 | PDF, > 1 page | Blocked in the browser ("upload only the page with the order") | Allowed up to 3 pages |
 | Handwriting / signatures | Not read reliably; low confidence ⇒ the field is not used (Fixture A's handwritten reference number is the model case) | Not read as text |
@@ -119,20 +119,28 @@ OcrDocument ──► normalize() ──► ruleExtract() ───────�
 |---|---|
 | N-1 | Unicode NFC; remove zero-width characters; collapse whitespace; Devanagari digits `०–९` → `0–9` (applied to a **normalised copy**; the original text is kept for quotes) |
 | N-2 | Dates: `dd.mm.yyyy`, `dd/mm/yyyy`, `dd-mm-yyyy`, `d Month yyyy`, `d <Hindi month> yyyy` (including variant spellings such as दिसंबर/दिसम्बर). Day-first (Indian convention). Two-digit years ⇒ `AMBIGUOUS`. Year must be 2000–2100 |
-| N-3 | Times: `9:30`, `09.30`, `9:30 AM`, `प्रातः 9:30 बजे`, `10 बजे`. Without AM/PM a **start** time in 06:00–12:00 is accepted; an **end** time of 1–6 is read as PM; otherwise `AMBIGUOUS` |
-| N-4 | Class ranges: `कक्षा 1 से 8`, `Class I to VIII` (Roman numerals), `1-8`; `पूर्व प्राथमिक`, `नर्सरी`, `बाल वाटिका`, `pre-primary`, `nursery` ⇒ level 0; `from X to Y`. **"up to Class N" (`कक्षा N तक`) is `AMBIGUOUS`** with candidates `{0,N}` and `{1,N}` because orders do not say whether nursery is included |
-| N-5 | School categories: परिषदीय/बेसिक/सरकारी/government ⇒ `GOVERNMENT`; सहायता प्राप्त/aided ⇒ `AIDED`; मान्यता प्राप्त/निजी/private/recognised ⇒ `PRIVATE_RECOGNISED` (board names such as CBSE/ICSE/UP Board are **not** school categories; they go to `boards`); "सभी/all schools/all boards" ⇒ `ALL` |
-| N-6 | Authority: "जिलाधिकारी (…लखनऊ)"/"District Magistrate, Lucknow" ⇒ `DM_LUCKNOW`; "बेसिक शिक्षा अधिकारी" ⇒ `BSA_LUCKNOW`; "जिला विद्यालय निरीक्षक" ⇒ `DIOS_LUCKNOW`. Anything else ⇒ `value: null` with the raw text retained |
+| N-3 | Times: `9:30`, `09.30`, `9:30 AM`, `प्रातः 9:30 बजे`, `10 बजे`. OCR often drops the colon: four digits are read as HH:MM (`0930 बजे`) **only** when they form a valid clock time and `बजे` (or its OCR form `वजे`) or am/pm follows; years, phone numbers and separator-less dates are never times. Afternoon words include the spelling `अपराहन`. Without AM/PM a **start** time in 06:00–12:00 is accepted; an **end** time of 1–6 is read as PM; otherwise `AMBIGUOUS` |
+| N-4 | Class ranges: `कक्षा 1 से 8`, `कक्षा-9 से कक्षा-12`, `Class I to VIII` (Roman numerals), `1-8`, level-first `1 से 8 तक की कक्षाएं`; `पूर्व प्राथमिक`, `प्री-प्राइमरी`, `नर्सरी`, `बाल वाटिका`, `pre-primary`, `nursery` ⇒ level 0; `from X to Y`. **"up to Class N" (`कक्षा N तक`, `कक्षा-N तक`, `N तक की कक्षाओं`) is `AMBIGUOUS`** with candidates `{0,N}` and `{1,N}` because orders do not say whether nursery is included. A reversed or out-of-range range is not read at all |
+| N-5 | School categories (longest phrase first, so `गैर सरकारी` is not also `सरकारी`): परिषदीय/बेसिक/सरकारी/government ⇒ `GOVERNMENT`; सहायता प्राप्त/aided ⇒ `AIDED`; मान्यता प्राप्त/निजी/प्राइवेट/गैर सरकारी/private/non-government/recognised ⇒ `PRIVATE_RECOGNISED` (board names such as CBSE/ICSE/UP Board are **not** school categories; they go to `boards`); "सभी/all schools/all boards" ⇒ `ALL` |
+| N-6 | Authority: "जिलाधिकारी (…लखनऊ)"/"District Magistrate, Lucknow" ⇒ `DM_LUCKNOW`; "बेसिक शिक्षा अधिकारी" ⇒ `BSA_LUCKNOW`; "जिला विद्यालय निरीक्षक" ⇒ `DIOS_LUCKNOW`. Anything else ⇒ `value: null` with the raw text retained. Which mention is the **issuer** is decided by the extractor (5.3) |
 | N-7 | Order number: lower-case, remove spaces, keep letters/digits and `/` `-` |
-| N-8 | Instruction type keywords: closure (`अवकाश`, `बंद`, `closed`, `holiday`), timing (`समय`, `timing`, `के बाद`, `से ... तक संचालित`), online (`ऑनलाइन`, `online`) |
+| N-8 | Instruction type keywords: closure (`अवकाश`, `बंद`, `closed`, `holiday`), timing (`समय`, `timing`, `के बाद`, `से ... तक संचालित`), online (`ऑनलाइन`, `online`). A negated closure or online word (`अवकाश नहीं रहेगा`, `will not be closed`) makes the type `AMBIGUOUS` |
 | N-9 | Time operators (`TimeConstraint.op`), **wording preserved**: `after 9:30`, `9:30 बजे के बाद` ⇒ `AFTER`; `not before 9:30`, `9:30 से पहले नहीं`, `at or after` ⇒ `AT_OR_AFTER`; `from 10:00`, `10:00 बजे से`, `at 10:00` ⇒ `AT`; `before`/`से पहले` ⇒ `BEFORE`; `not later than` ⇒ `AT_OR_BEFORE`. A bare time with no operator word ⇒ `AMBIGUOUS` (never defaulted). Hindi operator mapping needs native-speaker review |
-| N-10 | Order numbers: a number that is only partly legible (handwritten, cut off, ends in an ellipsis) ⇒ `orderNumberStatus = PARTIAL`, never normalised, never an anchor; only a fully legible number is `FULL` |
+| N-10 | Order numbers: a number that is only partly legible (handwritten, cut off, ends in an ellipsis) ⇒ `orderNumberStatus = PARTIAL`, never normalised, never an anchor; only a fully legible number is `FULL`. A `0` after a Devanagari letter is an abbreviation mark (`ओ0एस0डी0`), not a digit; under a Hindi label, a first segment of Latin letters only (OCR noise where a handwritten number was) makes the number `PARTIAL` |
 
 The keyword and month lists are data tables in `engine/normalize/lexicon.ts`, covered by table-driven tests (including OCR variants). They are best-effort and **tuned against the golden documents**, not claimed complete.
 
 ### 5.3 Rule-based extractor (`engine/extract-rules`)
 
 Always runs (it is the fallback and the cross-check). Heuristics: issue date = date within or beside a "दिनांक/Dated/Date" label, or the last date in the header region; effective dates = dates inside instruction sentences ("से", "तक", "from", "till"); times from instruction sentences; classes and categories from the same sentences; one instruction per sentence group containing a class expression. When more than one plausible candidate exists the field is `AMBIGUOUS` with `candidates`, never silently picked.
+
+Layout rules for real orders (M3, owner-approved 19 Dec 2026):
+
+- **Sentences** also break at the title line (`आदेश`, `ORDER`, …), at the start of the body after it, at numbered or bulleted items at the start of an OCR line (`1)`, `2.`, `(3)`, `•`, and the `o`/`०` OCR makes of a bullet), and at the distribution-list marker. A sentence can still run over several OCR lines; every field's `lineIds` name exactly the lines its quote came from.
+- **Distribution list:** a short line starting with `प्रतिलिपि`/`पृष्ठांकन`/`Copy to` opens it. Sentences after it are not general instructions.
+- **Exceptions:** a sentence giving one named school's principal or manager permission or exemption (`प्राचार्य … को … अनुमति दी जाती है`) is an exception, not a general instruction. `ExtractedDocument` has no exception field yet, so exceptions are recognised and kept out of instructions, not returned as data.
+- **Issue date:** a date next to `वेबसाइट`/`website`/`पोर्टल`/`portal`, or followed by `प्रकाशित`/`published`/`uploaded`, is a publication date and never the issue date. An unreadable date stays `ABSENT`.
+- **Issuing authority:** an office that is addressed (only names, districts and joiners between it and `को`/`for`), or named in the distribution list other than on a signature line, is a recipient. Of the rest, the first mention in the letterhead (lines before the title line, at least the first five) is compared with the last **signature line** (a line holding only an office, the district, a bracketed name and punctuation), or with the last other mention when no signature line is readable. Agreement ⇒ `FOUND`; disagreement ⇒ `AMBIGUOUS`; no eligible mention ⇒ `ABSENT`.
 
 ### 5.4 LLM locator (`BedrockLocator`, optional)
 
@@ -357,7 +365,7 @@ Same validation module as the script (`packages/shared/validateOrder`), so the t
 | `ENABLE_TEXTRACT` | `false` | must be `true` to construct `TextractProvider` |
 | `ENABLE_BEDROCK` | `false` | must be `true` to construct any Bedrock adapter |
 | `OCR_MEAN_MIN_TESSERACT`, `OCR_FIELD_MIN_TESSERACT` | `65`, `60` | provisional; calibrated in M3 |
-| `TESSERACT_LANGS` | `eng+hin` (constant in `adapters/ocr/tesseract.ts`) | Same data as `hin+eng`, English primary so Latin digits are read correctly ([M3_0 §10](M3_0_PDF_PAGE_DESIGN.md)); pending owner confirmation |
+| `TESSERACT_LANGS` | `eng+hin` | Bundled languages joined by `+`, primary first; validated at start-up. Owner decision 19 Dec 2026 ([M3_0 §10](M3_0_PDF_PAGE_DESIGN.md)); re-evaluated in calibration |
 | `BEDROCK_ENABLED` | `false` | `true` ⇒ LLM locator (requires `ENABLE_BEDROCK`); `false` ⇒ rules only |
 | `BEDROCK_MODEL_ID` | *(set in M0 from the console; not hard-coded)* | model or inference profile id |
 | `BEDROCK_TIMEOUT_MS` | `20000` | |
