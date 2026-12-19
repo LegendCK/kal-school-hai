@@ -12,6 +12,7 @@ import {
   type EvidenceItem,
   type ExceptionNote,
   type ExtractedDocument,
+  type ClauseException,
   type ExtractedException,
   type ExtractedField,
   type ExtractedInstruction,
@@ -33,7 +34,8 @@ import { clauseApplicability, evaluateOrder, governingClauseRefs, governingWarni
 // 1.2.0 (19 Dec 2026, M3): district (jurisdiction) not taken from the distribution list or addressed offices.
 // 1.3.0 (19 Dec 2026, M3): exceptions read from the upload (C12) and rule E-1 (unresolved exception => review).
 // 1.4.0 (19 Dec 2026, M3 closeout): "संचालित" alone is not a timing instruction; a division's city is not a district.
-export const ENGINE_VERSION = 'engine-1.4.0';
+// 1.5.0 (19 Dec 2026, M4): rule E-2, exceptions recorded on the matched official clauses.
+export const ENGINE_VERSION = 'engine-1.5.0';
 
 export interface EngineConfig {
   /** G-2 thresholds by provider (provisional: tesseract 65, textract 85; calibrated in M3). */
@@ -346,6 +348,17 @@ function decide(input: VerifyInput, cfg: EngineConfig, q: Query, run: Run, order
         return review('E-1', 'REVIEW_EXCEPTION_UNRESOLVED', `The upload states ${open.length} exception(s) that may cover this selection: ${open.map((e) => e.exceptionId).join(', ')}`, base);
       }
       run.rule('E-1', read.length ? 'PASS' : 'SKIP', read.length ? `${read.length} exception(s) in the upload do not cover this selection` : 'No exception read from the upload');
+      // E-2: exceptions recorded by curators on the matched clauses. Curated, so their mapped categories may settle
+      // them; a named school or an unknown school type cannot be settled and needs a person.
+      const curated = out.clauses.flatMap((c) => (c.exceptions ?? []).map((e) => ({ c, e })));
+      const openCurated = curated.filter(({ e }) => !curatedExceptionExcludes(e, q));
+      if (openCurated.length) {
+        for (const { c, e } of openCurated) {
+          run.ev('OFFICIAL_ORDER_FIELD', { orderId: anchor.orderId, clauseId: c.clauseId, field: 'exceptions', exceptionId: e.exceptionId }, e.text, 'evidence.official.exceptions');
+        }
+        return review('E-2', 'REVIEW_EXCEPTION_UNRESOLVED', `The saved order records ${openCurated.length} exception(s) that may cover this selection: ${openCurated.map(({ e }) => e.exceptionId).join(', ')}`, base);
+      }
+      run.rule('E-2', curated.length ? 'PASS' : 'SKIP', curated.length ? `${curated.length} recorded exception(s) exclude this school type` : 'No exception recorded on the matched clauses');
       run.rule('R-2', 'PASS', `In force on ${q.targetDate}`);
       run.rule('R-3', 'PASS', 'Not replaced by any recorded relation');
       run.rule('R-5', 'PASS', 'Matches a saved order in force for the selection');
@@ -381,6 +394,12 @@ function exceptionExcludes(e: ExtractedException, q: Query, fieldMin: number | u
     if (!list.includes('ALL') && !list.includes(q.schoolCategory)) return true;
   }
   return false;
+}
+
+/** E-2: a curated exception is settled only when its mapped categories are known and exclude the selected school type. */
+function curatedExceptionExcludes(e: ClauseException, q: Query): boolean {
+  const cats = e.mappedCategories as string[];
+  return cats.length > 0 && !cats.includes('ALL') && q.schoolCategory !== 'NOT_SURE' && !cats.includes(q.schoolCategory);
 }
 
 function superseded(run: Run, shadow: Shadow, governing: Shadow, clauses: Clause[], base: Partial<Outcome>): Outcome {
@@ -581,7 +600,7 @@ function assemble(input: VerifyInput, cfg: EngineConfig, q: Query, run: Run, out
   for (const g of governing) noteFrom(g.order);
   if (notes.length) {
     run.warnings.add('W_SCHOOL_CATEGORY_EXCEPTION_NOTED');
-    run.rule('R-7', 'INFO', `${notes.length} exception note(s) stated in the order; they do not change the result`);
+    run.rule('R-7', 'INFO', `${notes.length} exception note(s) stated in the order (E-2 decides whether one needs review)`);
   }
 
   const anchorClause = out.anchor ? (out.matchedClauses?.[0] ?? out.anchor.clauses.find((c) => clauseApplicability(c, q) !== 'NOT_CLASS') ?? out.anchor.clauses[0]) : undefined;
