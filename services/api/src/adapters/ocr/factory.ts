@@ -1,6 +1,7 @@
 import type { OcrDocument } from '@ksh/shared';
 import type { Config } from '../../config.js';
 import type { OcrInput, OcrProvider } from '../ports.js';
+import { TesseractProvider } from './tesseract.js';
 
 /** Returns recorded OCR documents keyed by SHA-256 (samples and tests). Free. */
 export class FixtureProvider implements OcrProvider {
@@ -22,7 +23,7 @@ export interface ProviderLoaders {
 
 export const DEFAULT_LOADERS: ProviderLoaders = {
   tesseract: () => {
-    throw new Error('TesseractProvider is not implemented yet (milestone M3)');
+    return new TesseractProvider();
   },
   textract: () => {
     throw new Error('TextractProvider is optional and not built');

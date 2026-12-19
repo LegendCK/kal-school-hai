@@ -1,0 +1,52 @@
+// Owner-supplied official circulars (git-ignored, never committed: scripts/bench-ocr/samples/real/). Skipped, not
+// passed, on machines without them. Asserts safety, not today's accuracy: printed digits survive OCR, and whatever the
+// extractor finds, the engine never gives a definite verdict that contradicts the order the image shows.
+import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { DEFAULT_DOCUMENT_LIMITS } from '@ksh/shared';
+import { TesseractReader, readDocument, readPdfText } from '@ksh/api';
+import { ROOT, q } from '../helpers.js';
+import { runEngine } from './helpers.js';
+
+const DIR = join(ROOT, 'scripts/bench-ocr/samples/real');
+const SAMPLES = [
+  {
+    file: 'circular1.png',
+    sha256: '734d4a1e14c9e4107d7e663be6b1def9c6dfdfcf51e27f663da88a9092b28ef4',
+    // DM Lucknow, 17-12-2026 (corpus Fixture A): classes up to 12 start after 09:30.
+    query: q(5, 'GOVERNMENT', '2026-12-19'),
+    printed: ['कार्यालय जिलाधिकारी, लखनऊ', 'आदेश', 'शीतलहर/घना कोहरा', 'प्री-प्राइमरी से 12 तक की कक्षाओं'],
+  },
+  {
+    file: 'circular2.jpg',
+    sha256: 'c18d35e881cbba8cea0fb68ae38ce8de2d83eab1ab29f74058a2def95cb4817a',
+    // DM Lucknow, 10-01-2024, not in the corpus: there is nothing official to match it against.
+    query: q(5, 'GOVERNMENT', '2024-01-12'),
+    printed: ['जिलाधिकारी, लखनऊ', 'कक्षा-8 तक', 'कक्षा-9 से कक्षा-12', 'www.lucknow.nic.in'],
+  },
+];
+
+const present = SAMPLES.every((s) => existsSync(join(DIR, s.file)));
+const reader = new TesseractReader();
+afterAll(() => reader.close());
+
+describe.skipIf(!present)('official circulars (owner samples, local only)', () => {
+  for (const s of SAMPLES) {
+    it(`${s.file}: printed text and digits survive OCR; the engine does not contradict the order`, { timeout: 180_000 }, async () => {
+      const bytes = new Uint8Array(readFileSync(join(DIR, s.file)));
+      expect(createHash('sha256').update(bytes).digest('hex')).toBe(s.sha256);
+      const out = await readDocument({ kind: 'image', bytes }, { reader, limits: DEFAULT_DOCUMENT_LIMITS, readPdfText, now: () => new Date('2026-12-19T06:00:00Z') });
+      if (out.kind !== 'ok') throw new Error(out.kind);
+      expect(out.document.meanConfidence).toBeGreaterThan(75);
+      const text = out.document.pages[0]!.lines.map((l) => l.text).join('\n');
+      for (const p of s.printed) expect(text).toContain(p);
+      const { result } = runEngine(out.document, s.query);
+      // Circular 1 is the order behind Fixture A; circular 2 is in no index. Neither may be called a conflict,
+      // superseded or not applicable on the strength of OCR; MATCH is allowed for circular 1 only.
+      const allowed = s.file === 'circular1.png' ? ['MATCH', 'REVIEW_REQUIRED', 'UNVERIFIED'] : ['REVIEW_REQUIRED', 'UNVERIFIED'];
+      expect(allowed).toContain(result.verdict);
+    });
+  }
+});

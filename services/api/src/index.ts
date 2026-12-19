@@ -7,3 +7,7 @@ export * from './adapters/aws/clients.js';
 export * from './adapters/ocr/factory.js';
 export * from './handlers/http.js';
 export * from './handlers/health.js';
+export * from './adapters/ocr/tesseract.js';
+export * from './document/image-header.js';
+export * from './document/pdf-text.js';
+export * from './document/assemble.js';
