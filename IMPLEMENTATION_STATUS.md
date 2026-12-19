@@ -8,112 +8,187 @@ Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** 
 
 ## M1: scaffold + shared + engine + fixtures + golden tests (branch `m1-engine`)
 
-Date: 2026-12-19 (IST). Status: **M1 test gate passed locally**. The open items are listed under "Not done / deferred".
+Date: 2026-12-19 (IST). Status: **M1 exit criteria pass locally after the remediation pass below. Awaiting owner approval before merging to `main` and tagging `m1-pass`.**
 
 ### Toolchain on this machine (recorded, not assumed)
 
 | Tool | Version found | Note |
 |---|---|---|
-| node | v22.14.0 | TD-17 prefers Node 26 locally (≥ 24 acceptable). **22.14 is below that.** Vitest 5.1.2's engine range (`^22.12 \|\| ^24 \|\| >=26`) accepts it. Lambda runtime choice is unaffected |
-| npm | 10.9.2 | |
-| typescript | 6.0.3 | `npx tsc --version` |
-| vitest | 5.1.2 | `npx vitest --version` → `vitest/5.1.2 win32-x64 node-v22.14.0` |
-| sam | **not installed** | `sam: command not found`. Needed for M2 |
-| aws CLI | **not installed** | `aws: command not found`. Needed for M0.5 / M2 |
-| docker | 29.5.3 | Present; not used yet |
+| node (validation) | **v26.15.1** | Official portable Windows x64 build from nodejs.org, SHA-256 checked against `SHASUMS256.txt` ("OK"), used only for the clean-clone run below (TD-17: Node 26 locally) |
+| npm (with Node 26) | 11.21.3 | |
+| node (system) | v22.14.0 | System install; also passes the same clean-clone run (baseline) |
+| npm (system) | 10.9.2 | |
+| typescript | 6.0.3 | |
+| vitest | 5.1.2 | |
+| sam | **not installed** | Needed for M2 |
+| aws CLI | **not installed** | Needed for M0.5 / M2 |
+| docker | 29.5.3 | Not used yet |
 
-### Commands run and their output
+### Final validation: fresh clone of `fe036eb`, Node v26.15.1
 
-All of the following ran in a **fresh `git clone` of each commit** (`npm ci && npx vitest run && npx tsc -p tsconfig.json`), not only in the working tree:
-
-| Commit | `npx vitest run` | `npx tsc` |
-|---|---|---|
-| `1f2f031` feat(shared) | `Test Files 1 passed (1)` · `Tests 34 passed (34)` | exit 0 |
-| `9089e9f` feat(engine) | `Test Files 9 passed (9)` · `Tests 232 passed (232)` | exit 0 |
-| `528ebf3` feat(api) | `Test Files 10 passed (10)` · `Tests 252 passed (252)` | exit 0 |
-
-`npm ci` in each clone: `added 198 packages`. `npm install` (working tree): `found 0 vulnerabilities`.
-
-Tests per file at `528ebf3` (`npx vitest run --reporter=verbose`, 0 failures):
+Script: clone the branch into an empty folder, put Node 26 first on `PATH`, then run `npm ci`, `npx vitest run`, `npx tsc -p tsconfig.json`, engine coverage and `npm run corpus:validate -- --stage prod`.
 
 ```
- 48 packages/engine/src/normalize/normalize.test.ts   N-1..N-10
- 13 services/api/src/adapters/adapters.test.ts         CS-01..CS-03, P-10, adapters, worker request id
- 34 tests/contract/contract.test.ts                     K-01, K-02, K-06
- 13 tests/golden/extractor.test.ts                     reconstructed text -> extract -> verify; G-2/G-3; SEC-01; grounding
- 31 tests/golden/index-side.test.ts                    TESTING 5.2 (FX-C/B/S/T/W/M/H/R)
- 11 tests/golden/provenance.test.ts                    P-01..P-08, corpus validator
- 29 tests/golden/rules.test.ts                         per-rule cases, relations, properties (fast-check)
- 21 tests/golden/upload-side.test.ts                   TESTING 5.3 (V-A01..V-A10, V-B01..V-B08, V-X01..V-X03)
- 16 tests/lint/boundaries.test.ts                      import boundaries, K-09, no region literals
- 36 tests/lint/forbidden-claims.test.ts                forbidden-claims lint on source and engine output
-```
-
-Corpus validator: `npx tsx scripts/corpus-validate.ts --stage prod`
-
-```
-Eligibility report (stage prod):
+node: v26.15.1  npm: 11.21.3
+commit: fe036eb254b09922b8b431c4fc271cce4af078b4
+--- npx vitest run
+ Test Files  13 passed (13)
+      Tests  327 passed (327)
+--- engine coverage
+All files          |    99.2 |    95.87 |     100 |     100 |
+Branches     : 95.87% ( 743/775 )
+Functions    : 100% ( 167/167 )
+Lines        : 100% ( 786/786 )
+--- corpus:validate --stage prod
   ELIGIBLE   lko-bsa-20230101-timing-01
   ELIGIBLE   lko-dm-20261217-timing-01
-
-2 orders, 0 errors, 0 warnings
-exit=0
+2 orders, 2 provenance supplements, 0 errors, 0 warnings
+npm_ci_exit=0 vitest_exit=0 tsc_exit=0 corpus_exit=0
 ```
 
-Coverage: `npx vitest run --coverage` (v8):
+The same script on Node v22.14.0 / npm 10.9.2 (same commit) gave the same results: `327 passed`, all exits 0.
+
+**Node 26 compatibility: no issue found, so the Node 24 fallback was not needed.** One note: npm 11 does not run dependency install scripts unless they are allowed, and it skipped `esbuild@0.28.2 (postinstall: node install.js)` (`npm install-scripts ls`). Nothing depends on that postinstall: esbuild's Windows binary ships in the optional `@esbuild/win32-x64` package, and `tsx` (which runs on esbuild) ran `corpus:validate` successfully in the Node 26 clone. No `allowScripts` change was made.
+
+Tests per file at `fe036eb` (0 failures):
 
 ```
-All files          |   86.81 |    80.15 |   83.85 |   89.96 |   (stmts | branch | funcs | lines)
- .../extract-rules |    87.5 |    70.79 |      84 |    91.3 |
- ...ine/src/ground |   66.19 |    50.94 |   88.88 |    67.3 |
- .../src/normalize |   91.79 |    83.13 |   86.36 |   95.71 |
- ...ine/src/verify |   97.58 |    92.85 |     100 |   98.98 |
- ...ges/shared/src |   87.75 |    78.06 |   97.14 |   95.43 |
+ 59 packages/engine/src/normalize/normalize.test.ts      N-1..N-10, impossible dates in every written form
+ 20 packages/engine/src/extract-rules/extract.test.ts    issue/effective/cited dates, authority, numbers, supersession refs
+ 27 packages/engine/src/ground/ground.test.ts            G-Q1..G-Q3, merge rules, provenance of grounded fields
+ 13 services/api/src/adapters/adapters.test.ts           CS-01..CS-03, P-10, adapters, worker request id
+ 34 tests/contract/contract.test.ts                      K-01, K-02, K-06
+  4 tests/dev-server/dev-server.test.ts                  handler smoke over real HTTP (MASTER 6 step 5)
+ 13 tests/golden/extractor.test.ts                       reconstructed text -> extract -> verify; G-2/G-3; SEC-01
+ 31 tests/golden/index-side.test.ts                      TESTING 5.2
+ 13 tests/golden/provenance.test.ts                      P-01..P-08 (strict P-06), corpus validator
+ 38 tests/golden/rules.test.ts                           per-rule cases, relations, scope windows, properties
+ 21 tests/golden/upload-side.test.ts                     TESTING 5.3, all 21 cases
+ 16 tests/lint/boundaries.test.ts                        import boundaries, K-09, no region literals
+ 38 tests/lint/forbidden-claims.test.ts                  forbidden-claims lint on source and engine output
 ```
 
-The engine target in TESTING 3 is ≥ 95% line and branch, "enforced after M1". **It is not met:** grounding (67% lines) and the extractor's branches are the main gaps. No coverage threshold is enforced yet.
+### Coverage (v8), before and after the remediation
+
+Engine only: `npx vitest run --coverage --coverage.include='packages/engine/src/**' --coverage.exclude='**/*.test.ts'`
+
+| Module | Before (stmts / branch / funcs / lines) | After |
+|---|---|---|
+| **Engine overall** | 92.23 / 84.44 / 92.4 / 94.8 | **99.2 / 95.87 / 100 / 100** |
+| extract-rules | 87.5 / 70.79 / 84 / 91.3 | 100 / 94.26 / 100 / 100 |
+| **ground** | 66.19 / 50.94 / 88.88 / 67.3 | **100 / 98.41 / 100 / 100** |
+| normalize | 91.26 / 83.13 / 86.36 / 95.36 | 99.25 / 95.18 / 100 / 100 |
+| verify (index + governing) | 97.51 / 92.43 / 100 / 98.98 (index) | 98.79 / 96.22 / 100 / 100 (governing.ts: 100 / 100 / 100 / 100) |
+
+The TESTING 3 target (engine line **and** branch ≥ 95%) is met overall. Grounding is at 98.41% branches. Verification is at or above its previous level on every metric. The extract-rules module is at 94.26% branches on its own; its 7 remaining branches are defensive fallbacks (`?? null` on lines with no page, empty trimmed quotes). No coverage threshold is enforced in config yet ("enforced after M1").
+
+All files (`npx vitest run --coverage`): 91.6 / 88.18 / 89.13 / 93.64. The gap is in the AWS/memory adapters and the OCR factory, which are M3 scope.
+
+### Remediation pass (requested before merge): what changed and why
+
+The new tests found four real defects. Each fix has a test that failed before it.
+
+| Commit | Change |
+|---|---|
+| `445d912` fix(ground) | The orderNumber re-parser returned the trimmed quote. Labelled quotes ("Letter No. …") therefore never reproduced the value, and partial numbers were not rejected. It now uses `parseOrderNumber` (FULL → normalised; PARTIAL or elided → null, N-10). Adds 27 grounding tests |
+| `cbb96db` fix(extract) | When OCR ran the header into the body without a full stop, the issue date was dropped (a class phrase in the merged sentence), replaced by a cited earlier letter's date, or reported as the cited date of a cancellation. Dates are now classed from the words on their own OCR line: effective (range, from/till/w.e.f.) or cited (a reference or cancellation word nearby). Supersession references take the number and date nearest the cancellation word and never the order's own issue date |
+| `8774105` fix(verify) | **R-3 overclaim.** With school type `NOT_SURE` and a successor covering only some categories, the engine answered SUPERSEDED. R-3 requires an acting clause applicable to the query (BACKEND 6.7 "scope ∩ actingClauseScope"), so it now returns `REVIEW_SCHOOL_TYPE_NEEDED` (G-10). With the type given, the answer stays definite (GOVERNMENT → SUPERSEDED, AIDED → MATCH) |
+| `4251d5d` feat(corpus) | P-06 provenance supplements (below) |
+| `fe036eb` feat(api) | dev-server skeleton (below) |
+
+### P-06 provenance: resolution
+
+**Finding.** P-06 requires `provenance[]` to cover every material field present. The material fields are the C-rule fields, `DIFF_FIELDS`. Fixture B's list omitted `classRange`, `schoolCategories`, `instructionType`, `issueDate` and `issuerAuthority`. Fixture A's list omitted `schoolCategories`, `instructionType` and `issuerAuthority`. The original PDFs are not in the repository and were not downloaded (start prompt).
+
+**Resolution, without editing the fixtures.**
+
+- `corpus/provenance/<orderId>.json` (schema `ProvenanceSupplement` in `@ksh/shared`) traces each missing field. Every citation is text that must appear verbatim in a committed file: the owner's brief (`CLAUDE_CODE_START_PROMPT.md` rule 1, `MASTER_IMPLEMENTATION_PLAN.md` section 4, `DATABASE_SCHEMA.md` 8.1b "Reading"), or the wording the fixture itself transcribed (`issuingOfficeText`, `schoolScopeWording`).
+- The test re-derives every recorded value from its citations with the engine's own parsers. For example, "classes 1 to 8, aided and recognised schools" → `{lo:1, hi:8}` and `[AIDED, PRIVATE_RECOGNISED]`. A citation may say nothing about a field but may never point to a different value.
+- Fixture B's class range is therefore traced to three independent owner statements.
+- The P-06 test is now strict: every material field must be covered by fixture provenance or a traced supplement entry.
+  - An `UNKNOWN` entry needs a written limitation, and the set of UNKNOWN fields is pinned (currently empty), so nothing can be downgraded silently.
+  - The supplement may not restate a fixture entry.
+  - Both fixtures are now also checked to deep-equal the JSON blocks of DATABASE_SCHEMA 8.1/8.1b.
+- Checked against mutations: removing B's `classRange` entry fails ("classRange has no provenance"); changing a quote fails ("quote in … to contain").
+- `corpus:validate` also validates the supplements: schema, matching order, citations present; UNKNOWN entries are reported as warnings.
+
+**Limitations (recorded in each supplement file).** No verbatim quote from the original PDF is held (`clauses[0].sourceQuote` is `null`), and `sourceDocumentChecked` is `false`: the values trace to the owner's pre-verified brief, not to the PDF text. The `aided and recognised` → `AIDED + PRIVATE_RECOGNISED` mapping remains a curator reading (UA-7).
+
+### Dev-server skeleton
+
+**Is it an M1 exit requirement?** ROADMAP M1 lists it under *Delivers*, and MASTER 6 step 5 gates `scripts/dev-server.ts` on "handler smoke". The TESTING 12 M1 exit row does not mention it. Because it is a stated M1 deliverable, it was built rather than deferred:
+
+- **`scripts/dev-server.ts`** (`npm run dev:server`):
+  - Binds 127.0.0.1 only.
+  - Forces `ADAPTERS=memory` and `OCR_PROVIDER=fixture`, so no AWS or paid provider can be reached. The config guard still refuses memory adapters under `AWS_EXECUTION_ENV`.
+  - Loads `corpus/orders` (zod-checked) into the in-memory order repository.
+  - Serves `GET /v1/health` through the transport-neutral handler `services/api/src/handlers/health.ts`.
+  - Every response carries `X-Request-Id`; unknown routes get the API 1 error envelope.
+- **Smoke test** (`tests/dev-server/dev-server.test.ts`, 4 tests, real HTTP on a random port).
+- **Manual run:**
+
+  ```
+  $ npm run dev:server -- --port 8799
+  dev server on http://127.0.0.1:8799 (memory adapters, 2 corpus orders loaded)
+  $ curl -i http://127.0.0.1:8799/v1/health
+  HTTP/1.1 200 OK
+  x-request-id: 55cf58ed-804c-4fb5-88a6-6ba029b09c8b
+  {"status":"ok","engineVersion":"engine-1.0.0","deployment":{"region":null,"runtime":"node-v22.14.0","adapters":"memory","stage":"dev","requestId":"55cf58ed-…"}}
+  ```
+
+The other `/v1/*` routes arrive with the API handlers in M3/M4. This is the skeleton only.
 
 ### TESTING_STRATEGY 12, row M1
 
 | Gate | Status | Evidence |
 |---|---|---|
-| Shared + engine unit and property tests | ✅ | normalize.test.ts, rules.test.ts (4 fast-check properties, 200–500 runs each) |
-| All of 5.2 | ✅ except FX-T03, FX-H02 | index-side.test.ts. **FX-T03** (rendered copy says "after 09:30") and **FX-H02** (`GET /v1/orders/{B}` with `inForceToday=false`) need the UI and the API handler. **Deferred to M4/M5, not done** |
-| All of 5.3 | ✅ | upload-side.test.ts, all 21 cases |
-| P-01..P-08 | ✅ (P-06 interpreted, see deviations) | provenance.test.ts |
+| Shared + engine unit and property tests | ✅ | normalize, extract, ground, rules (4 fast-check properties) |
+| All of 5.2 | ✅ except FX-T03, FX-H02 (accepted deferral) | index-side.test.ts |
+| All of 5.3 | ✅ | upload-side.test.ts, 21/21 |
+| P-01..P-08 | ✅ **P-06 now strict** | provenance.test.ts, 13 tests |
 | K-01, K-06 | ✅ (K-02 too) | contract.test.ts |
 | CS-01, CS-02 | ✅ (CS-03 too) | adapters.test.ts |
+| Coverage target (ROADMAP M1 exit) | ✅ engine 100% lines, 95.87% branches | coverage table above |
+| dev-server skeleton (ROADMAP M1 deliverable) | ✅ | dev-server.test.ts, manual run above |
 
-### Rule 8 (worker request id)
+### Accepted exceptions (remaining after the remediation)
 
-`markWorkerStarted` (in-memory and DynamoDB adapters) stores the id it is given as `processing.lambdaRequestId`. The write is conditional on `status = QUEUED`, so a redelivered event cannot overwrite it. A unit test checks that the stored id equals the worker's own `context.awsRequestId` and differs from the enqueuing request's id. **The `process` Lambda handler that passes `context.awsRequestId` does not exist yet (M3/M4).** This is the storage contract only.
+1. **FX-T03 and FX-H02 are deferred to M4/M5.**
+   - FX-T03 checks *rendered UI copy* ("after 09:30"), which needs the frontend (M5).
+   - FX-H02 checks `GET /v1/orders/{B}` returning `inForceToday=false`, which needs the order API handler (M4).
+   - Neither can be tested honestly before those milestones exist. The engine behaviour they rely on is covered: FX-T01/T02 for AFTER vs AT, FX-H01 for B's expiry.
+2. **ESLint is not configured** (10.17.0 and typescript-eslint 8.76.0 are installed).
+   - Boundary rules are enforced by `tests/lint/boundaries.test.ts` instead: engine/shared import no AWS SDK, React or Node built-ins; shared does not import engine; `process.env` appears only in config; no region literals.
+   - Checked against mutations: planting `import … from 'node:fs'` in `verify/governing.ts` and `'ap-south-1'` in an API file made both tests fail, and reverting restored 54/54 lint tests.
+   - ESLint configuration is planned with M3.
+3. **P-06 limitation:** no verbatim PDF quote; `sourceDocumentChecked=false` (see above).
+4. **Coverage is not enforced as a threshold** in `vitest.config.ts` until after M1 (TESTING 3).
+5. **The `process` Lambda handler does not exist yet** (rule 8 storage contract only); `TesseractProvider` is not implemented (M3).
 
 ### Deviations and interpretations (code vs. docs)
 
-Fixtures A and B were copied verbatim by a script from DATABASE_SCHEMA 8.1/8.1b and were **not** modified.
+Fixtures A and B were copied verbatim by a script from DATABASE_SCHEMA 8.1/8.1b and were **not** modified. A test now pins them to those blocks.
 
-1. **G-5c vs G-5d ordering.** G-5c counts an instruction whose type or class range is AMBIGUOUS as present, so G-5d reports `REVIEW_AMBIGUOUS_FIELD` (e.g. V-B08 "up to Class 8") instead of `REVIEW_MISSING_INSTRUCTION`. The verdict is REVIEW_REQUIRED either way.
-2. **G-5d also covers `schoolCategories`** (ambiguous categories cannot be compared). This is conservative: the result is REVIEW_REQUIRED.
-3. **R-3 shadows only target clauses that are in force on the date.** Needed for FX-R02 (a curator relation A SUPERSEDES B must change no verdict). It is consistent with R-4 (which exists for expired clauses) and with DATABASE 4.4.5 ("can never shadow anything").
-4. **Time ranges.** "10:00 बजे से 2:00 बजे तक" and "from 10:00 to 2:00 PM" give `{AT start}`/`{AT end}`, matching Fixture B's ground truth. N-9 does not list "तक/to" as an operator; this mapping needs native-speaker review (UA-8).
-5. **P-06.** The fixture provenance lists do not include `instructionType`/`classRange`/`schoolCategories` (B has no `classRange` entry). The test checks that provenance covers the reference number and every stated time or date field, and that each entry has `basis` and `ocrConfidence`. **Spec vs. data inconsistency, flagged for the owner. Fixtures left unchanged.**
-6. **Two-person rule.** Both fixtures have `enteredBy == reviewedBy`. Eligibility therefore accepts `OWNER_PREVERIFIED_FIXTURE` in place of a second reviewer (TD-15). Every other order needs `reviewedBy ≠ enteredBy`.
-7. **`Source.retrievedAt/retrievedBy` are nullable** (the fixtures have `null`; DATABASE 4.3 marks them required).
-8. **`OfficialOrder` carries `status`, `evidenceTier`, `synthetic`, `fixtureId`**, as the fixture JSON does (DATABASE 4.2 lists them at item level).
-9. **`verify()` input.** `ocr.provider` accepts all four providers (BACKEND 6.1 lists two, which looks like a typo). The optional inputs `alnumRatio` (G-1), `secondPassAgrees` (G-7), `dropped` (G-8), `now` (staleness, `generatedAt`) and `aiExpected/aiUsed` were added. An invalid `query` throws, because it is a caller bug. Data problems never throw.
-10. **Open-ended / assumed-start warnings** are raised for matched clauses and for governing clauses (needed for FX-M01, which is an index-side check).
-11. **AMBIGUOUS fields need ≥ 1 candidate** (a two-digit year has a single 20yy reading).
-12. **`@aws-sdk/util-dynamodb` is pinned to 3.996.11.** It is not released on the 3.1194.x line; 3.996.11 is the version `@aws-sdk/lib-dynamodb@3.1194.0` depends on.
-13. **Import-boundary rules are a Vitest test** (`tests/lint/boundaries.test.ts`), not ESLint `no-restricted-imports`. ESLint 10.17.0 and typescript-eslint 8.76.0 are installed but **not configured yet**.
+1. **G-5c vs G-5d ordering.** G-5c counts an instruction whose type or class range is AMBIGUOUS as present, so G-5d reports `REVIEW_AMBIGUOUS_FIELD` (e.g. V-B08 "up to Class 8"). The verdict is REVIEW_REQUIRED either way.
+2. **G-5d also covers `schoolCategories`** (conservative: REVIEW_REQUIRED).
+3. **R-3 shadows only target clauses in force on the date** (FX-R02; consistent with R-4 and DATABASE 4.4.5). **R-3 also requires the acting clause to be known to apply**: with `NOT_SURE` and a successor covering only some categories, the result is G-10 (fix `8774105`).
+4. **Time ranges.** "10:00 बजे से 2:00 बजे तक" / "from 10:00 to 2:00 PM" → `{AT}`/`{AT}`, matching Fixture B. Needs native-speaker review (UA-8).
+5. **P-06** is resolved by traced supplements (see above). It is no longer a weakened check.
+6. **Two-person rule:** `OWNER_PREVERIFIED_FIXTURE` stands in for a second reviewer on the fixtures only (TD-15).
+7. **`Source.retrievedAt/retrievedBy` are nullable** (the fixtures have `null`).
+8. **`OfficialOrder` carries `status`, `evidenceTier`, `synthetic`, `fixtureId`**, as the fixture JSON does.
+9. **`verify()` input:** all four providers; the optional `alnumRatio`, `secondPassAgrees`, `dropped`, `now`, `aiExpected/aiUsed`. An invalid query throws (caller bug); data problems never throw.
+10. **Open-ended / assumed-start warnings** apply to matched and governing clauses (FX-M01).
+11. **AMBIGUOUS fields need ≥ 1 candidate.**
+12. **`@aws-sdk/util-dynamodb` is pinned to 3.996.11** (not released on 3.1194.x; it is the version lib-dynamodb 3.1194.0 depends on).
+13. **Extractor date windows stay on the date's own OCR line.** A reference that spans a line break is then missed and the date stays labelled; at worst the issue date becomes AMBIGUOUS (REVIEW_REQUIRED), never a confident wrong value.
 
 ### Not done / deferred (honest list)
 
-- ESLint configuration (rules are currently enforced by Vitest lint tests).
-- `scripts/dev-server.ts` skeleton (ROADMAP M1 deliverable). Not started; moved to M3/M4 together with the handlers.
-- FX-T03, FX-H02 (need UI/API).
-- Engine coverage ≥ 95% (numbers above).
+- ESLint configuration (M3; boundary rules are enforced by Vitest meanwhile).
+- FX-T03 (M5), FX-H02 (M4).
 - Hindi forbidden-claims list `tests/lint/forbidden.hi.json` (needs native review, M6).
-- `TesseractProvider` (M3; the factory throws "not implemented yet (milestone M3)" if selected).
+- `TesseractProvider` (M3), the remaining dev-server routes and API handlers (M3/M4).
 - `pdf-lib`, Powertools, S3 adapters, handlers, SAM template: M2–M4.
 
 ### Not verified (needs AWS or the user)

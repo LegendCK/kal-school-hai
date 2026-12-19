@@ -10,7 +10,8 @@ Built for WeMakeDevs × AWS Winter Hacks 2026. The specification is in [docs/](d
 npm ci
 npx vitest run        # unit, golden, contract and lint tests (no AWS, no paid services)
 npx tsc -p tsconfig.json
-npm run corpus:validate
+npm run corpus:validate   # fixtures + provenance supplements
+npm run dev:server        # local skeleton on 127.0.0.1:8787, in-memory adapters (GET /v1/health)
 ```
 
 Layout: `packages/shared` (zod schemas), `packages/engine` (normalisation, rule extractor, verifier), `services/api` (config, ports, adapters), `corpus/orders` (Fixtures A and B), `tests/`.
