@@ -1,5 +1,15 @@
 import type { DroppedField, ExtractedDocument, ExtractedField, OcrDocument } from '@ksh/shared';
-import { findAuthorities, normalizeText, parseClassRange, parseDate, parseInstructionType, parseSchoolCategories, parseTimes } from '../normalize/index.js';
+import {
+  findAuthorities,
+  normalizeOrderNumber,
+  normalizeText,
+  parseClassRange,
+  parseDate,
+  parseInstructionType,
+  parseOrderNumber,
+  parseSchoolCategories,
+  parseTimes,
+} from '../normalize/index.js';
 
 /** A field proposed by the optional LLM locator (BACKEND 5.4). Never trusted on its own. */
 export interface ProposedField {
@@ -30,8 +40,14 @@ export function reparse(field: string, quote: string): unknown {
       const hits = [...new Set(findAuthorities(t).map((h) => h.authority))];
       return hits.length === 1 ? hits[0] : null;
     }
-    case 'orderNumber':
-      return quote.trim();
+    case 'orderNumber': {
+      // N-10: a partly legible number never reproduces a value, so a guessed suffix cannot be grounded.
+      const p = parseOrderNumber(t);
+      if (p.status === 'FULL') return normalizeOrderNumber(p.raw!);
+      if (p.status === 'PARTIAL' || /(…|\.\.\.|\?)/.test(quote)) return null;
+      const bare = normalizeOrderNumber(quote);
+      return /\d/.test(bare) ? bare : null;
+    }
     case 'classRange':
       return parseClassRange(t).value;
     case 'schoolCategories':
@@ -56,8 +72,8 @@ function getField(doc: ExtractedDocument, path: string): ExtractedField<unknown>
 function setField(doc: ExtractedDocument, path: string, f: ExtractedField<unknown>) {
   const m = /^instructions\[(\d+)\]\.(\w+)$/.exec(path);
   if (m) {
-    const ins = doc.instructions[Number(m[1])] as Record<string, ExtractedField<unknown>> | undefined;
-    if (ins) ins[m[2]!] = f;
+    // Only called after getField found the field, so the instruction exists.
+    (doc.instructions[Number(m[1])] as unknown as Record<string, ExtractedField<unknown>>)[m[2]!] = f;
     return;
   }
   (doc as unknown as Record<string, ExtractedField<unknown>>)[path] = f;
@@ -84,7 +100,8 @@ export function groundAndMerge(ocr: OcrDocument, rules: ExtractedDocument, propo
       continue;
     }
     const re = reparse(pf.field, pf.quote);
-    if (re === undefined || re === null || !eq(re, pf.value)) {
+    const expected = pf.field === 'orderNumber' && typeof pf.value === 'string' ? normalizeOrderNumber(pf.value) : pf.value;
+    if (re === undefined || re === null || !eq(re, expected)) {
       dropped.push({ field: pf.field, reason: 'VALUE_NOT_REPRODUCIBLE_FROM_QUOTE' }); // G-Q2
       continue;
     }
