@@ -1,7 +1,9 @@
 // Normalisation N-1..N-10 (BACKEND 5.2), table-driven.
 import { describe, expect, it } from 'vitest';
 import {
+  containsPhrase,
   findDates,
+  parseDate,
   normalizeDisplay,
   normalizeOrderNumber,
   normalizeText,
@@ -130,4 +132,42 @@ describe('N-7 / N-10 order numbers', () => {
     expect(parseOrderNumber(n('Letter No. 406/ (illegible)')).status).toBe('PARTIAL');
   });
   it('no number', () => expect(parseOrderNumber(n('no number here')).status).toBe('ABSENT'));
+});
+
+describe('normalisation edge cases', () => {
+  it('several times that are not a stated range are AMBIGUOUS (never one picked)', () => {
+    const t = parseTimes(n('assembly at 9:00, classes after 9:30 and lunch at 12:30'));
+    expect(t.schoolStart.status).toBe('AMBIGUOUS');
+    expect(t.schoolEnd.status).toBe('ABSENT');
+  });
+  it('a single class is a one-level range', () => expect(parseClassRange(n('Class 10 only')).value).toEqual({ lo: 10, hi: 10 }));
+  it('pre-primary alone is level 0', () => expect(parseClassRange(n('nursery wing')).value).toEqual({ lo: 0, hi: 0 }));
+  it('parseDate: one date found; repeated same date found; two different dates AMBIGUOUS', () => {
+    expect(parseDate('17.12.2026').value).toBe('2026-12-17');
+    expect(parseDate('17.12.2026 and 17 December 2026').value).toBe('2026-12-17');
+    expect(parseDate('17.12.2026 and 18.12.2026')).toMatchObject({ status: 'AMBIGUOUS', candidates: ['2026-12-17', '2026-12-18'] });
+    expect(parseDate('none').status).toBe('ABSENT');
+  });
+  it('containsPhrase respects word boundaries for Latin words only', () => {
+    expect(containsPhrase('the schools are closed', 'closed')).toBe(true);
+    expect(containsPhrase('enclosed herewith', 'closed')).toBe(false);
+    expect(containsPhrase('विद्यालय बंद', 'बंद')).toBe(true);
+  });
+  it('12-hour times with AM/PM', () => {
+    expect(parseTimes(n('after 12:30 PM')).schoolStart.value).toEqual({ op: 'AFTER', time: '12:30' });
+    expect(parseTimes(n('after 12:00 AM')).schoolStart.value).toEqual({ op: 'AFTER', time: '00:00' });
+    expect(parseTimes(n('after 13:15')).schoolStart.value).toEqual({ op: 'AFTER', time: '13:15' });
+  });
+});
+
+describe('N-2 impossible calendar dates are dropped in every written form', () => {
+  it.each([
+    ['30.02.26', 'two-digit year'],
+    ['31 February 2026', 'English day-first'],
+    ['February 30, 2026', 'English month-first'],
+    ['31 फरवरी 2026', 'Hindi month name'],
+  ])('%s (%s) yields no date', (text) => expect(findDates(normalizeText(text))).toEqual([]));
+  it('a two-digit year repeating a four-digit one stays AMBIGUOUS (one reading is not fully legible)', () => {
+    expect(parseDate('17.12.26 and 17.12.2026')).toMatchObject({ status: 'AMBIGUOUS', candidates: ['2026-12-17'] });
+  });
 });

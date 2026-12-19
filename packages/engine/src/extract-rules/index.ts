@@ -157,30 +157,40 @@ export function extractRules(ocr: OcrDocument): RuleExtraction {
       schoolEnd: t.field(times.schoolEnd, s.start),
     });
   }
-  const inInstruction = (i: number) => instructionSents.some((s) => i >= s.start && i < s.end);
-  const sentenceOf = (i: number) => sents.find((s) => i >= s.start && i < s.end) ?? { start: 0, end: norm.length };
-
-  // Issue date: a labelled date outside instruction and reference sentences, else the last date in the header.
+  // Issue date. Decided from the words around each date rather than the whole sentence, because OCR often runs the
+  // header into the body without a sentence break.
   const allDates = findDates(norm);
-  const labelled = allDates.filter((d) => {
-    // A labelled date that opens or closes an effective range ("दिनांक 02.01.2023 से ...") is not the issue date.
-    if (/^\s*(से|to|till|until|तक|-|–)(?![a-z])/.test(norm.slice(d.end, d.end + 8))) return false;
-    if (allDates.some((o) => o !== d && o.end <= d.start && /^\s*(से|to|till|until|-|–)\s*$/.test(norm.slice(o.end, d.start)))) return false;
-    const s = sentenceOf(d.start);
-    const sentence = norm.slice(s.start, s.end);
-    if (REFERENCE_WORDS.some((w) => findPhrase(sentence, w) >= 0)) return false;
-    const before = norm.slice(Math.max(0, d.start - 14), d.start);
-    return ISSUE_DATE_LABELS.some((l) => findPhrase(before, l) >= 0);
-  });
+  /** Opens or closes a stated effective range, or follows from/till: an effective date, not the issue date. */
+  const isEffectiveDate = (d: (typeof allDates)[number]) =>
+    /^\s*(से|to|till|until|तक|-|–)(?![a-z])/.test(norm.slice(d.end, d.end + 8)) ||
+    allDates.some((o) => o !== d && o.end <= d.start && /^\s*(से|to|till|until|-|–)\s*(दिनांक\s*)?$/.test(norm.slice(o.end, d.start))) ||
+    /(from|w\.e\.f\.?|with effect from|till|until|up to|upto)\s*(dated\s*)?$/.test(norm.slice(Math.max(0, d.start - 22), d.start));
+  /** Cites another document: a reference or cancellation word shortly before it, or a cancellation word shortly after it. */
+  const isReferenceDate = (d: (typeof allDates)[number]) => {
+    // Windows stay on the date's own OCR line: a missed reference leaves the date labelled (at worst AMBIGUOUS),
+    // whereas a window spilling into the next line could hide the real issue date.
+    const line = t.lines.find((l) => l.start <= d.start && d.start < l.end);
+    const prevEnd = Math.max(line?.start ?? 0, ...allDates.filter((o) => o.end <= d.start).map((o) => o.end));
+    const before = norm.slice(Math.max(prevEnd, d.start - 45), d.start);
+    const after = norm.slice(d.end, Math.min(d.end + 30, line?.end ?? norm.length));
+    return [...REFERENCE_WORDS, ...SUPERSESSION_WORDS].some((w) => findPhrase(before, w) >= 0) || SUPERSESSION_WORDS.some((w) => findPhrase(after, w) >= 0);
+  };
+  const candidatesForIssue = allDates.filter((d) => !isEffectiveDate(d) && !isReferenceDate(d));
+  const labelled = candidatesForIssue.filter((d) => ISSUE_DATE_LABELS.some((l) => findPhrase(norm.slice(Math.max(0, d.start - 14), d.start), l) >= 0));
   const headerEnd = t.lines[Math.min(4, t.lines.length - 1)]?.end ?? 0;
   const values = [...new Set(labelled.map((d) => d.value ?? d.candidates[0]!))];
   let issueDate: ExtractedField<string>;
-  if (values.length === 1) issueDate = t.field(labelled[0]!);
+  let issueDateStart = -1;
+  if (values.length === 1) {
+    issueDate = t.field(labelled[0]!);
+    issueDateStart = labelled[0]!.start;
+  }
   else if (values.length > 1) {
     issueDate = t.field<string>({ status: 'AMBIGUOUS', value: null, candidates: values, start: labelled[0]!.start, end: labelled.at(-1)!.end });
   } else {
-    const header = allDates.filter((d) => d.start < headerEnd && !inInstruction(d.start));
+    const header = candidatesForIssue.filter((d) => d.start < headerEnd);
     issueDate = header.length ? t.field(header.at(-1)!) : emptyField();
+    issueDateStart = header.at(-1)?.start ?? -1;
   }
 
   // Authority: the issuing office in the header, cross-checked with the last mention (signature block).
@@ -217,14 +227,20 @@ export function extractRules(ocr: OcrDocument): RuleExtraction {
 
   const district = parseDistrict(norm);
 
-  const supersessionReferences = sents
-    .filter((s) => SUPERSESSION_WORDS.some((w) => findPhrase(norm.slice(s.start, s.end), w) >= 0))
-    .map((s) => {
-      const text = norm.slice(s.start, s.end);
-      const d = findDates(text)[0];
-      const n = parseOrderNumber(text);
-      return { rawText: t.display.slice(s.start, s.end).trim(), referencedDate: d?.value ?? null, referencedNumber: n.status === 'FULL' ? n.raw : null };
-    });
+  const supersessionReferences = sents.flatMap((s) => {
+    const text = norm.slice(s.start, s.end);
+    const kw = Math.min(...SUPERSESSION_WORDS.map((w) => findPhrase(text, w)).filter((i) => i >= 0));
+    if (!Number.isFinite(kw)) return [];
+    // The cited order is the one named closest before the cancellation word (header text may share the sentence).
+    // The order's own issue date is never the cited one.
+    const ds = findDates(text).filter((x) => s.start + x.start !== issueDateStart);
+    const d = ds.filter((x) => x.end <= kw).at(-1) ?? ds.find((x) => x.start >= kw);
+    const numberRe = /(पत्रांक|पत्र संख्या|आदेश संख्या|letter no|order no)/g;
+    const labels = [...text.matchAll(numberRe)].map((m) => m.index);
+    const at = labels.filter((i) => i < kw).at(-1) ?? labels.find((i) => i >= kw);
+    const n = at === undefined ? null : parseOrderNumber(text.slice(at));
+    return [{ rawText: t.display.slice(s.start, s.end).trim(), referencedDate: d?.value ?? null, referencedNumber: n?.status === 'FULL' ? n.raw : null }];
+  });
 
   const orderNumberLabels = [...norm.matchAll(/(पत्रांक|पत्र संख्या|आदेश संख्या|letter no|order no)/g)].length;
   const devanagari = (t.display.match(/[\u0900-\u097F]/g) ?? []).length;
