@@ -8,6 +8,51 @@ Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** 
 
 ## M4: local backend (branch `m4-backend`, from M3 closeout `8b34843`; not merged)
 
+### M4 exit-criteria review (19 Dec 2026)
+
+A read-only exit check of `5cabf2e` against the roadmap's M4 row and TESTING_STRATEGY 12 (row M4) found several mandatory criteria unmet, so the merge was refused. The owner approved the local remediation below. Commits are on `m4-backend`, local only and **not pushed**:
+
+- `2a4da69`: Ajv 8.20.0 dev dependency (JSON Schema 2020-12).
+- `06d713f`: pause flag, documented limits, single-use uploads, safe structured logging, source-link port; CS-06/08/10 and SEC-03/04/07/08 tests.
+- `2341ffc`: K-03 status matrix and K-04 sample validation, both driven by OpenAPI.
+- `e542c99`: dev server with real Tesseract.js reaches `COMPLETE`.
+
+| Criterion (source) | Status | Evidence |
+|---|---|---|
+| Handlers for endpoints 1-12 and 15, incl. `/ready`, `index-status` (roadmap) | Passed | K-03 matrix; `tests/m4/backend.test.ts` |
+| Endpoints 13-14 (roadmap: P1) | Passed (built early) | K-03 matrix |
+| Admin 16-20 (roadmap and API 2: P1) | **Deferred** | 20 `todo` statuses in K-03; not counted as covered |
+| `process` worker wiring, idempotency, limits (roadmap) | Passed | `backend.test.ts`, `limits-security.test.ts` |
+| Flags (roadmap) | Passed for `pause` | `tests/m4/flags.test.ts` (4). Other flag keys (INFRA 11.3) not acted on |
+| K-03 | Passed for the 17 P0 operations | `k03-status-matrix.test.ts`: 48 status cases + 3 structural checks, bodies schema-validated; 20 admin todos |
+| K-04 | Passed | `k04-examples.test.ts` (12): 6 marked samples, invalid-sample check, 4 OpenAPI request examples |
+| CS-06 (11th upload 429; 301st of the day refused) | Passed at the documented 10/h and 300/day | `limits-security.test.ts` (4 CS-06 tests) |
+| CS-08 (`pause=true`) | Passed | `flags.test.ts` |
+| CS-10 (no OCR text, file names, free text in logs) | Passed | `logging.test.ts` (3), sentinels + field allow-list; mutation "log raw path" -> 2 failed |
+| SEC-03, SEC-04, SEC-07, SEC-08 | Passed | `limits-security.test.ts` (8 SEC tests) |
+| Local worker run: sample image reaches `COMPLETE` on the dev server (roadmap) | Passed | `dev-server-tesseract.test.ts`: real HTTP, real Tesseract.js, synthetic Fixture A, MATCH |
+| INFRA PRE-09, AWS-04..AWS-11 (deployed, owner-run) | **Deferred** to the first owner-run deployment (roadmap 3.1, local-first order) | none: nothing deployed |
+
+**Behaviour fixed on the way, against existing docs:**
+- The rate counter was shared across routes; it is now per route, as API 1.1 says.
+- The daily cap counted upload tickets; it now counts created verifications.
+- An upload could start several verifications; API 3.3 says "unused".
+
+**Contract corrections found by K-03 and K-04:**
+- `DeploymentInfo` did not allow the local values (`region: null`, `adapters: memory`).
+- Evidence `officialSources.retrievedAt` and `sha256` must allow `null`: the corpus has no retrieved copies yet.
+- My `correctionId` pattern was malformed.
+- The `/ready` sample was incomplete JSON.
+
+**Additive contract change:** error code `SERVICE_PAUSED` (503), and a 503 response on corrections.
+
+**Validation (Node v26.15.1, on `e542c99`):**
+- tsc 0 errors;
+- `npx vitest run`: 34 files, 636 passed, 20 todo, 0 failed;
+- engine coverage 99.28 / 96.45 / 100 / 100 (M1 baseline 99.2 / 95.87 / 100 / 100 held);
+- `corpus:validate`: 0 errors, 0 warnings;
+- API coverage: `app.ts` 93.8 %, `worker.ts` 92.3 %, `review.ts` 96.7 % statements.
+
 Date: 2026-12-19 (IST). Local only: no AWS call, no deployment, no cloud resource. Everything runs on in-memory adapters with Tesseract.js; no AWS client is constructed.
 
 ### Implemented
@@ -46,8 +91,9 @@ Date: 2026-12-19 (IST). Local only: no AWS call, no deployment, no cloud resourc
 ### Not done / limitations
 
 - AWS adapters for the new ports: S3 blob store and presigned POST, the upload repository, the async-invoke job queue, the Lambda/API Gateway handler adapter. DynamoDB `putReview` is code only and has never run against AWS.
-- Admin endpoints 16-20 are not built. The source-file endpoint always answers 404 locally, because no saved copies are held.
+- Admin endpoints 16-20 are not built (P1, deferred). The source-file endpoint answers 200 only with a `SourceLinker` and a saved copy; locally there is neither, so it answers 404 (the 200 path is tested with an injected linker).
 - An OCR engine that fails to start shows as an unreadable page (`REVIEW_UNREADABLE_DOCUMENT`), not `FAILED(OCR_UNAVAILABLE)`.
+- Flags: only `pause` is acted on; the SSM flags adapter, `dailyCap` and `retainUploads` come with deployment.
 - No optimistic concurrency on corrections: two simultaneous entries for one verification can lose one. The in-memory idempotency key does not expire after 24 h. There is no OCR cache (`ocrCacheHit` is always false).
 - Corrections are anonymous (`enteredBy` is self-described). There is no reviewer authentication yet.
 - The UI for review is M5. Calibration thresholds stay provisional.
