@@ -1,0 +1,24 @@
+Local toolchain - recorded 2026-12-19 (IST) on the owner's Windows 11 machine.
+Local commands only: no sign-in, no AWS account access, no deployment.
+
+node (project validation)   v26.15.1   official portable win-x64 zip from nodejs.org, SHA-256 matched SHASUMS256.txt
+                                       (d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e); kept outside
+                                       PATH and put first on PATH per command
+npm (with node 26)          11.21.3
+node (system)               v22.14.0   unchanged; the tests also pass on it
+python                      3.13.2
+docker                      29.5.3
+aws CLI                     2.44.5     (installed earlier; not used by this project's local work)
+
+$ sam --version                        (SAM_CLI_TELEMETRY=0)
+SAM CLI, version 1.175.0               installed by the owner with `python -m pip install --user aws-sam-cli`
+                                       (pip instead of the MSI: the MSI download from GitHub ran at about 45 KB/s)
+
+$ cfn-lint --version                   (isolated venv, the pinned version in TECHNOLOGY_DECISIONS)
+cfn-lint 1.64.0
+
+Note: aws-sam-cli 1.175.0 pins its own cfn-lint, so the user-site cfn-lint is 1.58.0; `sam validate --lint`
+uses that one. Standalone template checks use the 1.64.0 venv.
+
+Not run yet: `sam validate --lint`, `cfn-lint template.yaml --regions ap-south-1`, `sam build` - no template.yaml
+exists until M2. Run every `sam` command with SAM_CLI_TELEMETRY=0 (telemetry is sent to an AWS-hosted endpoint).

@@ -2,7 +2,83 @@
 
 What has actually been run, with its output. A check is marked done only when a command in this file shows it passing. Specs describing a check do not count.
 
-Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** local tool verification · **(3)** actual AWS deployment. **Everything below is tier 2 or lower. Nothing has been deployed and no AWS API has been called.**
+Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** local tool verification · **(3)** actual AWS deployment. **Everything below is tier 2 or lower. Nothing has been deployed.** The only AWS API calls so far were four read-only environment checks run at the owner's request on 19 Dec 2026, before the local-only rule (listed under *Preparation*). Since then the project is **local-only**: agents make no AWS calls, and the owner runs every live operation.
+
+---
+
+## Preparation for local-first work (branch `prep-local-first`)
+
+Date: 2026-12-19 (IST). Owner decision: **NO-GO for M2 as documented; local-first order** (ROADMAP §3.1): T1 safety guard → local tooling → M3 → M4 (local) → M5 (local) → M2 infrastructure and one owner-run deployment. No M3 feature work has started.
+
+### T1: fail-closed AWS guard (approved)
+
+| Change | Where |
+|---|---|
+| `ADAPTERS` defaults to `memory` (was `aws`). The SAM template must set `aws` explicitly; inside Lambda a missing value falls to `memory`, which is already refused | `services/api/src/config.ts` |
+| `ADAPTERS=aws` outside Lambda is refused unless the owner deliberately sets `KSH_ALLOW_LIVE_AWS=1` (exact value). Tests never set it | `services/api/src/config.ts` |
+| AWS SDK clients are built only in `adapters/aws/clients.ts`, which repeats the check (`LiveAwsRefused`); a static test rejects `new …Client(` anywhere else in application code | `services/api/src/adapters/aws/clients.ts` |
+| Every Vitest worker preloads `tests/setup/preload.mjs` (`execArgv --import`): AWS credential/profile variables removed, `AWS_CONFIG_FILE`/`AWS_SHARED_CREDENTIALS_FILE` pointed at a missing path (so the `aws login` profile is invisible), `AWS_EC2_METADATA_DISABLED=true`, and a socket tripwire that refuses any connection to `*.amazonaws.com`, `*.api.aws`, `*.aws.amazon.com` or metadata addresses before DNS. An attempt that no test declared fails the run as an unhandled error | `tests/setup/tripwire.mjs`, `preload.mjs`, `vitest.config.ts` |
+| 14 tests | `tests/safety/no-live-aws.test.ts` |
+
+Engine code, verdict rules, schemas and API contracts are unchanged. The positive opt-in path (`KSH_ALLOW_LIVE_AWS=1`) is deliberately **not exercised** by any test.
+
+**Mutation checks** (each applied, run, reverted; `cmp` confirmed the files restored):
+
+```
+M1 remove the ADAPTERS=aws-outside-Lambda rule      -> 2 failed | 13 passed
+M2 default ADAPTERS back to 'aws'                   -> 3 failed | 12 passed
+M3 remove the client-construction guard             -> 1 failed | 14 passed
+M4 preload does not install the tripwire            -> 3 failed | 11 passed
+M5 preload does not scrub the environment           -> 2 failed | 12 passed   (run with AWS_PROFILE=default)
+M6 a test opens an undeclared AWS connection and    -> "Unintended live AWS network request during local tests:
+   swallows the socket error                            sts.amazonaws.com" unhandled error, exit 1
+restored                                             -> 14 passed, exit 0
+```
+
+(M1-M3 were measured with 15 safety tests, before one test was removed: it connected to the IP literal 169.254.169.254, which cannot be pinned to localhost if the tripwire were missing. Metadata addresses remain covered by the host check and `AWS_EC2_METADATA_DISABLED`.) In every mutation run the AWS-bound test connections were pinned to localhost or used a non-existent region, so even an unguarded run sent nothing to AWS.
+
+**Windows note (existing issue, not caused by T1).** Vitest 5.1.2 fails every test file ("Cannot read properties of undefined (reading 'config')") when started from a working directory spelled with a lower-case drive letter (`c:\...`, as some VS Code terminals report). Unchanged `main` fails the same way from `c:\` and passes from `C:\`. Run tests from `C:\...` (e.g. `cd C:/Users/.../kal-school-hai` in Git Bash). All results below were run from `C:\`.
+
+### Validation (Node v26.15.1 / npm 11.21.3, from `C:\`)
+
+```
+ Test Files  14 passed (14)
+      Tests  342 passed (342)
+vitest_exit=0 tsc_exit=0
+2 orders, 2 provenance supplements, 0 errors, 0 warnings   (corpus:validate --stage prod)
+corpus_exit=0
+```
+
+342 = the 327 M1 tests (per-file counts unchanged) + 1 new forbidden-claims scan (it checks each source file, now including `clients.ts`) + 14 T1 safety tests. 0 skipped. All M1 accepted exceptions below remain open and unchanged.
+
+### Local toolchain (approved installs; versions in `docs/evidence/toolchain.txt`)
+
+| Tool | Version | How |
+|---|---|---|
+| Node (project validation) | **v26.15.1** / npm 11.21.3 | Official portable zip, SHA-256 matched `SHASUMS256.txt`; kept in a user folder outside PATH and put first on PATH per command. System Node v22.14.0 unchanged (the owner chooses whether to make 26 the default) |
+| SAM CLI | **1.175.0** | Installed by the owner with `pip install --user aws-sam-cli` (the GitHub MSI download ran at ~45 KB/s). Not on PATH; run with `SAM_CLI_TELEMETRY=0` |
+| cfn-lint | **1.64.0** (isolated venv) | The pinned version. aws-sam-cli pins its own cfn-lint, so the user-site copy is 1.58.0 and `sam validate --lint` uses that |
+| Docker | 29.5.3 | Unchanged |
+
+`sam validate --lint`, `cfn-lint … --regions ap-south-1` and `sam build`: **not run**, because no `template.yaml` exists until M2. **Environment issue (outside this project):** the pip install downgraded the shared Python package `watchdog` to 4.0.2, which conflicts with another tool installed on this machine. Recorded only; no further global Python changes were made.
+
+### AWS interaction log
+
+| When | What | Who | Result |
+|---|---|---|---|
+| 19 Dec, before the local-only rule, at the owner's request | `aws --version`; `aws sts get-caller-identity`; `aws configure get region`; `aws freetier get-account-plan-state`; two `aws agent-toolkit list-available-skills` attempts | agent | Read-only. Signed in with `aws login`; configured region `ap-south-1`; account plan **FREE** with credits. The toolkit listing failed (us-east-1 only; TLS reset). Account identifiers are not recorded here |
+| Since the local-only rule (this branch) | none | — | No AWS CLI, SDK, MCP or toolkit calls; no resources created, changed or deleted |
+
+**AWS Free-plan support for the services in the design is not verified.** M0 and M0.5 were **not completed** (ROADMAP §2 status note); the `nodejs26.x` label (PRE-08) moves to the first owner-run deployment.
+
+### Documentation corrections (owner-approved)
+
+- ROADMAP §2 status note (M0/M0.5 not done; benchmark JSON is synthetic), §3 M2 row split into **M2-local** and **M2-live**, `/ready` + `index-status` handlers and the deployed Tesseract smoke moved to M4, AWS-01 to M5, the reporting rule (skipped ≠ passed), new §3.1 revised execution order, addendum smoke split.
+- TESTING §4 (T1 safety net), §8 CS-05 (budget removed from the template assertion), §12 rows M2-M5, §12b smoke split and SKIPPED rule, §12c status (not passed).
+- INFRA §1: prerequisites renamed `PRE-01`..`PRE-12` (references updated in ROADMAP, AUDIT, COST, MASTER, TECHNOLOGY_DECISIONS); PRE-09 moved to the M4 exit.
+- TECHNOLOGY_DECISIONS TD-19: the owner's OCR decision restated (embedded PDF text where usable, else `tesseract.js` `hin+eng`), and the PDF native-text design recorded as **PENDING USER APPROVAL**; upload contract and `OcrProviderId` unchanged.
+- AUDIT §2.4 pricing-command review note, §5.2 T-16, §6 milestone split, §9a decision 6. BACKEND §8 `ADAPTERS` default and `KSH_ALLOW_LIVE_AWS`. MASTER §6 pointer to the revised order.
+- Not changed on purpose: `docs/CLAUDE_CODE_START_PROMPT.md` (the original brief, kept as written; its `aws sso login` wording is superseded by `aws login`), the MASTER §10 `cdk bootstrap` remark (stale, harmless; not in the approved list).
 
 ---
 
@@ -218,6 +294,6 @@ Fixtures A and B were copied verbatim by a script from DATABASE_SCHEMA 8.1/8.1b 
 
 ### Not verified (needs AWS or the user)
 
-- **M0.5 (needs you):** install the AWS CLI and SAM CLI, then sign in with `aws sso login` (or `aws configure`) in your own terminal. Never paste secrets into chat. Then run the region comparison and the `nodejs26.x` probe stack. Nothing has been created in AWS.
+- **M0.5 (owner-run, superseded by the local-first order):** the AWS CLI is now installed (2.44.5) and the owner signs in with `aws login` (not `aws sso login`). The region check and the `nodejs26.x` label are recorded at the first owner-run `dev` deployment. Nothing has been created in AWS.
 - **M0.5b (needs you):** put the two real Lucknow PDFs in `scripts/bench-ocr/samples/real/` with a `truth.json`. That folder is git-ignored and will not be committed.
-- `sam --version`, `sam validate`, `sam build`: SAM is not installed here. Not run.
+- `sam validate`, `sam build`: no `template.yaml` exists yet (M2). See *Local toolchain* above for the installed versions.
