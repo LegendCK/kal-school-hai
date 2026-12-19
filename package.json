@@ -1,0 +1,30 @@
+{
+  "name": "kal-school-hai",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Kal School Hai? - compares a Lucknow school circular with saved copies of official orders. Not an official government service.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22.12" },
+  "workspaces": ["packages/*", "services/*"],
+  "scripts": {
+    "test": "vitest run",
+    "test:golden": "vitest run tests/golden",
+    "test:lint-claims": "vitest run tests/lint",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "corpus:validate": "tsx scripts/corpus-validate.ts",
+    "dev:server": "tsx scripts/dev-server.ts"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "10.17.0",
+    "fast-check": "5.0.1",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
+  }
+}
