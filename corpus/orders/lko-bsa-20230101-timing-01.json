@@ -1,0 +1,60 @@
+{
+  "orderId": "lko-bsa-20230101-timing-01",
+  "districtCode": "UP-LKO",
+  "status": "ACTIVE",
+  "evidenceTier": "ORIGINAL_FILE",
+  "synthetic": false,
+  "fixtureId": "FIXTURE_B",
+  "titleEn": "Order regarding school timings, 01-01-2023",
+  "issuer": { "authorityId": "BSA_LUCKNOW", "officerName": null },
+  "issuingOfficeText": "Office of the Basic Education Officer, Lucknow",
+  "orderNumber": "7544/2022-23",
+  "orderNumberStatus": "FULL",
+  "orderNumberPartial": null,
+  "issueDate": "2023-01-01",
+  "portalPublishedOn": null,
+  "languages": [],
+  "clauses": [{
+    "clauseId": "c1",
+    "instructionType": "REVISED_TIMING",
+    "classRange": { "lo": 1, "hi": 8 },
+    "schoolCategories": ["AIDED", "PRIVATE_RECOGNISED"],
+    "schoolScopeWording": "Aided and recognised schools of all boards",
+    "boards": { "coverage": "ALL_BOARDS", "list": [] },
+    "effectiveFrom": "2023-01-02", "effectiveFromStatus": "STATED",
+    "effectiveTo": "2023-01-10",   "effectiveToStatus": "STATED",
+    "schoolStart": { "op": "AT", "time": "10:00" },
+    "schoolEnd": { "op": "AT", "time": "14:00" },
+    "statedReason": null,
+    "conditions": null,
+    "exceptions": [{
+      "exceptionId": "e1", "subject": "WINTER_VACATION", "effect": "UNCHANGED",
+      "schoolLabel": "PARISHADIYA", "mappedCategories": ["GOVERNMENT"],
+      "text": "Winter vacations in parishadiya (council) schools remain unchanged."
+    }],
+    "sourceQuote": null
+  }],
+  "relations": [],
+  "sources": [{
+    "sourceId": "s1", "kind": "DISTRICT_PORTAL_DOCUMENT",
+    "pageUrl": "https://lucknow.nic.in/document/dm-order-regarding-school-time/",
+    "fileUrl": "https://cdn.s3waas.gov.in/s3310dcbbf4cce62f762a2aaa148d556bd/uploads/2023/01/2023010178.pdf",
+    "listingTitle": null, "listingSection": null,
+    "retrievedAt": null, "retrievedBy": null,
+    "lastObservedOnOfficialSiteAt": null,
+    "verification": { "method": "OWNER_PREVERIFIED_FIXTURE", "by": "project owner", "at": null },
+    "fileKey": null, "sha256": null, "mimeType": "application/pdf", "pages": 1,
+    "publiclyAccessible": true,
+    "observationNotes": "One-page PDF. Effective range 2 to 10 Jan 2023 inclusive."
+  }],
+  "provenance": [
+    { "field": "orderNumber", "basis": "OWNER_PREVERIFIED", "ocrConfidence": null },
+    { "field": "effectiveFrom", "basis": "OWNER_PREVERIFIED", "ocrConfidence": null },
+    { "field": "effectiveTo", "basis": "OWNER_PREVERIFIED", "ocrConfidence": null, "note": "inclusive" },
+    { "field": "schoolStart", "basis": "OWNER_PREVERIFIED", "ocrConfidence": null },
+    { "field": "schoolEnd", "basis": "OWNER_PREVERIFIED", "ocrConfidence": null }
+  ],
+  "curation": { "enteredBy": "project owner (pre-verified brief)", "enteredAt": "2026-12-19T00:00:00Z",
+                "reviewedBy": "project owner (pre-verified brief)", "reviewedAt": null, "method": "TRANSCRIBED_FROM_ORIGINAL" },
+  "notes": "Temporary timing change, NOT a general closure order. Historical (expired 2023-01-10). The mapping of 'aided and recognised' to AIDED + PRIVATE_RECOGNISED and of 'parishadiya' to GOVERNMENT is a curator reading; the order's own wording is stored in schoolScopeWording."
+}

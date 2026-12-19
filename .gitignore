@@ -1,0 +1,30 @@
+# dependencies and build output
+node_modules/
+dist/
+.aws-sam/
+coverage/
+*.tsbuildinfo
+
+# secrets and local config: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.aws/
+credentials
+credentials.json
+env.local.json
+samconfig.local.toml
+.claude/settings.local.json
+
+# real official PDFs / photos placed by the owner for the OCR benchmark (not redistributed)
+scripts/bench-ocr/samples/real/
+tests/calibration/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
