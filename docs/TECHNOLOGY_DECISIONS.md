@@ -126,7 +126,7 @@ Facts about the optional AWS provider (verified earlier in this project; re-chec
 
 Design consequences:
 
-* `OcrProvider` is a port (`BACKEND_SPECIFICATION.md` §3). `OCR_PROVIDER` defaults to `tesseract`. Choosing `textract` requires `ENABLE_TEXTRACT=true` **and** the account checks in [INFRASTRUCTURE_DEPLOYMENT.md](INFRASTRUCTURE_DEPLOYMENT.md) §1 (P-1). Without the flag the CDK stack does not even grant Textract permissions.
+* `OcrProvider` is a port (`BACKEND_SPECIFICATION.md` §3). `OCR_PROVIDER` defaults to `tesseract`. Choosing `textract` requires `ENABLE_TEXTRACT=true` **and** the account checks in [INFRASTRUCTURE_DEPLOYMENT.md](INFRASTRUCTURE_DEPLOYMENT.md) §1 (PRE-11). Without the flag the SAM template does not even grant Textract permissions.
 * If a paid provider is selected and fails, the system falls back to `tesseract`, never to another paid service.
 * Tesseract returns word confidence, so the same low-confidence gates (G-2, G-3) apply. Its Hindi accuracy on photographed notices is **unmeasured**; thresholds are provisional and calibrated in M3 with real images. Low quality produces `REVIEW_REQUIRED`, never a guess.
 * Tesseract runs in the worker Lambda (2048 MB provisional). **Unverified:** that `tesseract.js` 7.0.0 runs on `nodejs26.x`/arm64 Lambda with bundled WASM and traineddata. M0 includes a smoke test; if it fails, the deployed demo uses `fixture` samples plus local OCR on the laptop (documented fallback) and the architecture is unchanged.
@@ -224,6 +224,10 @@ Presigned **POST** lets S3 enforce `content-length-range`, `Content-Type` and ke
 **Default path:** the browser rasterises a one-page PDF to PNG before upload, so the server never parses PDFs and needs no `pdf-lib`. **Only when the optional Textract provider is enabled** does the worker use `pdf-lib` as below.
 
 Cost control: the worker counts pages with `pdf-lib` 1.17.1 (`PDFDocument.load(..., {ignoreEncryption:false})`) **before** calling Textract and rejects more than 3 pages. `pdf-lib` is old but small, pure JavaScript and used read-only on untrusted bytes inside a size-limited, sandboxed Lambda. A parse failure is treated as `REVIEW_REQUIRED` (unreadable document).
+
+**Owner OCR decision (19 Dec 2026, unchanged):** use embedded PDF text where a PDF has a usable text layer; otherwise `tesseract.js` with `hin+eng` for scanned PDFs and images. All extracted text is untrusted evidence, never a verdict. Textract and Bedrock stay outside the current plan; no other OCR engine is selected. The current default path above does **not** yet use embedded text; how to add it is still open:
+
+> **PROPOSAL: PENDING USER APPROVAL (not an approved architecture decision).** The browser uploads the original one-page PDF together with its page-1 PNG rendering. The worker reads the PDF's text layer with `pdfjs-dist` (no eval, no font loading, size and time limits) and applies a quality gate (enough characters, real Unicode Devanagari or Latin text, rejecting legacy non-Unicode Hindi font output that decodes as gibberish). Usable text becomes the `OcrDocument`; otherwise Tesseract reads the PNG. The original is kept only within the existing upload retention. This would change the upload contract (two objects per upload) and add a provider value, and it would reverse the "server never parses PDFs" rule above. **Until the owner approves it and the docs are updated, the upload contract, the `OcrProviderId` enum and the default path above stay exactly as written.**
 
 ## 4. AWS service inventory (selection summary)
 

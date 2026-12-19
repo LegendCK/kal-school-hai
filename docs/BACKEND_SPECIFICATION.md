@@ -345,7 +345,8 @@ Same validation module as the script (`packages/shared/validateOrder`), so the t
 | `STAGE` | `dev` | `dev` or `prod` |
 | `AWS_REGION` | provided by the Lambda platform (never set or defaulted in code; no region literal anywhere) | The chosen Indian region |
 | `TABLE_ORDERS`, `TABLE_VERIFICATIONS`, `TABLE_OPS` | from the SAM template | |
-| `ADAPTERS` | `aws` (template) | `aws` or `memory`; `memory` is **refused** when `AWS_EXECUTION_ENV` is set |
+| `ADAPTERS` | `memory` (code default); the SAM template sets `aws` explicitly | `aws` or `memory`. `memory` is **refused** when `AWS_EXECUTION_ENV` is set; `aws` outside Lambda is **refused** unless `KSH_ALLOW_LIVE_AWS=1` |
+| `KSH_ALLOW_LIVE_AWS` | unset | Deliberate, owner-controlled opt-in for live AWS adapters outside Lambda (only the exact value `1` counts). Never set by tests, CI or agents |
 | `STAGE` | from the template | `dev` or `prod`; reported by `/v1/ready` |
 | `BUCKET_DATA`, `BUCKET_CORPUS` | from the SAM template | |
 | `PROCESS_FUNCTION_NAME` | from the SAM template | async invoke target |
@@ -399,7 +400,8 @@ Structured JSON (Powertools Logger). Fields: `requestId`, `verificationId`, `sta
 
 * Every response adds `x-ksh-region` (`AWS_REGION`), `x-ksh-runtime` (`AWS_EXECUTION_ENV`) and `x-ksh-request-id` (Lambda request id). None contains account data.
 * `/v1/health` and `/v1/ready` return `deployment {region, runtime, adapters, stage, requestId}`; `Verification.processing {region, runtime, ocrProvider, lambdaRequestId, ocrCacheHit, durationMs}` is written by `ProcessFunction`.
-* Startup guard: if `ADAPTERS=memory` and `AWS_EXECUTION_ENV` is set, throw before serving.
+* Startup guards: if `ADAPTERS=memory` and `AWS_EXECUTION_ENV` is set, throw before serving; if `ADAPTERS=aws` without `AWS_EXECUTION_ENV` and without `KSH_ALLOW_LIVE_AWS=1`, throw (local runs fail closed instead of reaching the live account). AWS SDK clients are constructed only in `adapters/aws/clients.ts`, which repeats the check.
+* Local tests run with AWS credentials removed, metadata discovery disabled and AWS endpoints blocked (`tests/setup/preload.mjs`); see [TESTING_STRATEGY.md](TESTING_STRATEGY.md) §4.
 * SSM flag `retainUploads` (default `false`): when true, the completed upload is not deleted, so the object can be shown in the demo. Only for sample documents; read with a 60-second cache.
 * Structured log line per verification: `verificationId, stage, ocrProvider, verdict, lambdaRequestId, durationMs`; no document text, no IP.
 

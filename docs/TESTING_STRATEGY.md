@@ -53,6 +53,8 @@ Compatibility of `jsdom` 31.3.0 and `msw` 3.0.12 with Vitest 5.1.2 was **not** c
 
 CI (GitHub Actions) has **no AWS credentials**. `sam validate --lint`, `cfn-lint` and `sam build` work without them.
 
+**Local tests can never reach the live account (T1).** Every Vitest worker preloads `tests/setup/preload.mjs`: AWS credential and profile variables are removed, the shared config and credentials files point at a missing path, EC2/ECS metadata discovery is disabled, and any connection to an AWS endpoint is blocked before DNS. An undeclared attempt fails the run. `tests/safety/no-live-aws.test.ts` checks all of this; the `dev` (AWS) environment above is used only by the owner.
+
 ## 5. Fixture-driven test matrix
 
 ### 5.1 The two fixtures (summary; full records in DATABASE_SCHEMA §8.1, §8.1b)
@@ -204,7 +206,7 @@ Hindi accuracy of Tesseract is unmeasured. A result below thresholds must become
 | CS-02 | Setting `OCR_PROVIDER=textract` without `ENABLE_TEXTRACT=true` fails at startup with a clear error |
 | CS-03 | A failing paid provider falls back to `tesseract`, never to another paid provider |
 | CS-04 | The template (parsed, with default parameters) contains **no** IAM statement with `textract:` or `bedrock:` actions; evaluating with `EnableTextract=true` adds only the Textract actions |
-| CS-05 | `template.yaml` contains: `ProcessFn` reserved concurrency 5, API throttling, S3 lifecycle rules (uploads 1 day, OCR 7 days), log retention 14 days, an `AWS::Budgets::Budget`, the alerts topic and the alarm set |
+| CS-05 | `template.yaml` contains: `ProcessFn` reserved concurrency 5, API throttling, S3 lifecycle rules (uploads 1 day, OCR 7 days), log retention 14 days, the alerts topic and the alarm set. The budget is **not** a template resource: it is a separate, owner-run operation (`scripts/create-budget.sh` or the Billing console, INFRA PRE-07) |
 | CS-06 | Rate limit: the 11th upload per hour from one IP hash is rejected `429`; the 301st request of the day is rejected `DAILY_CAPACITY_REACHED` |
 | CS-07 | OCR cache: uploading the same bytes twice runs OCR once |
 | CS-08 | `pause=true` flag blocks new uploads and keeps reads working |
@@ -264,19 +266,23 @@ Accessibility: `@axe-core/playwright` on every page and result state; **zero ser
 |---|---|
 | M0 | Tesseract smoke test result recorded; account/billing facts recorded; (optional) PDFs saved |
 | M1 | Shared + engine unit and property tests; **all of §5.2 and §5.3**; §5.4 P-01..P-08; K-01, K-06; CS-01, CS-02 |
-| M2 | Template assertions CS-04, CS-05; AWS-proof checks AWS-01..AWS-12 on `dev`; corpus validate/publish idempotent; P-09, P-10 on `dev` |
-| M3 | Provider factory and OCR adapters (mocked); extractor and grounding suites; real-image calibration report; CS-03, CS-07, CS-09 |
-| M4 | Handler tests for all P0 endpoints and error codes; K-03, K-04; CS-06, CS-08, CS-10; SEC-03, SEC-04, SEC-07, SEC-08 |
-| M5 | Component tests; e2e J-1..J-5 and J-7 |
+| M2 | **M2-local (no AWS):** template assertions CS-04, CS-05; `sam validate --lint`, `cfn-lint --regions ap-south-1`, `sam build`; no region literal in the template; P-09; corpus publish idempotent = a second publish with unchanged inputs **plans zero writes** (mocked client). **M2-live (owner-run):** AWS-02, AWS-03, AWS-12 on `dev`; P-10 on `dev` (fixtures read back with identical `contentHash`) |
+| M3 | Provider factory and OCR adapters (mocked); local `TesseractProvider` run (`hin+eng`, bundled data, no network); extractor and grounding suites; real-image calibration report; CS-03, CS-07, CS-09 |
+| M4 | Handler tests for all P0 endpoints and error codes (including `/ready` and `index-status`); K-03, K-04; CS-06, CS-08, CS-10; SEC-03, SEC-04, SEC-07, SEC-08. **When deployed (owner-run):** INFRA PRE-09 Tesseract Lambda smoke; AWS-04..AWS-11 |
+| M5 | Component tests; e2e J-1..J-5 and J-7. **When deployed (owner-run):** AWS-01 |
 | M6 | e2e J-6, J-8, J-9, J-10; EN ⇄ HI run; axe gate; forbidden-claims lint (English and Hindi) |
 | M7 | Full e2e J-1..J-10 plus cross-cutting runs; SEC-01..SEC-10; `dev` integration smoke; budget and alarm verification |
 | M8 | Clean-clone run: `npm ci && npm test && npm run test:e2e` passes without AWS credentials |
 
 ## 12b. AWS-proof smoke checks (`npm run smoke -- --stage <s>`)
 
-Defined in [AWS_COMPLIANCE_AUDIT.md](AWS_COMPLIANCE_AUDIT.md) §6 as AWS-01..AWS-12 (CloudFront, API Gateway and Lambda headers, `deployment.adapters = aws`, presigned S3 POST, verification reaching `COMPLETE` with `processing.runtime` from Lambda, DynamoDB item, `ocr/` object, IAM deny probes, budget and concurrency, resource list equals the diagram). They run against the deployed URL, are the M2 gate, and rerun before the recording. A failure blocks promotion.
+Defined in [AWS_COMPLIANCE_AUDIT.md](AWS_COMPLIANCE_AUDIT.md) §6 as AWS-01..AWS-12 (CloudFront, API Gateway and Lambda headers, `deployment.adapters = aws`, presigned S3 POST, verification reaching `COMPLETE` with `processing.runtime` from Lambda, DynamoDB item, `ocr/` object, IAM deny probes, budget and concurrency, resource list equals the diagram). They run against the deployed URL, **are run by the owner** (never by an agent or CI), and rerun before the recording. A failure blocks promotion.
+
+Each check gates the milestone that delivers what it needs: **AWS-02, AWS-03, AWS-12** at M2-live; **AWS-04..AWS-11** with M4 (uploads, worker, OCR, IAM probes, budget); **AWS-01** with M5 (needs the web build). A check whose capability is not deployed yet is reported as **SKIPPED** with the reason; the smoke script never counts a skip as a pass, and a run with skips cannot close a milestone that requires those checks.
 
 ## 12c. OCR feasibility benchmark: M0.5b gate
+
+**Status (19 Dec 2026): not passed.** The only run on record, `docs/evidence/ocr-benchmark.json`, used 9 synthetic samples in the authoring sandbox ("NOT AWS Lambda"), no real PDFs, photos or scans. Synthetic samples cannot pass this gate alone, and the Lambda stage needs an owner-run deployment. Results of a real run go to `docs/evidence/ocr-benchmark.md`.
 
 **Purpose:** set the `ProcessFunction` memory and decide whether `tesseract.js` is the deployed default, before the OCR-dependent part of M2. **Not blocking:** shared types, engine, database adapters, frontend and the stack skeleton proceed in parallel (the engine consumes `ExtractedDocument`; the `fixture` OCR provider covers it).
 
