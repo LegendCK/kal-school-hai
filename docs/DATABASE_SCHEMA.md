@@ -212,6 +212,8 @@ One item per request, holding state, extraction and result. **TTL attribute `exp
 
 No GSI. Every access is by key (§7).
 
+**Upload item** (M4, C5): `{uploadId, original: {contentType, sizeBytes, sha256, pageCount?}, renders: [{page, sizeBytes, sha256}], createdAt, ticketExpiresAt (epoch s, 10 min), expiresAt (epoch s, TTL)}`. The files themselves are in S3 (§7).
+
 ### 5.2 Verification item attributes
 
 | Field | Type | Req | Notes |
@@ -222,9 +224,10 @@ No GSI. Every access is by key (§7).
 | `failure` | `{code, message, retryable}` \| null | opt | Codes: `UNSUPPORTED_FILE`, `TOO_MANY_PAGES`, `OCR_UNAVAILABLE`, `STORAGE_ERROR`, `TIMEOUT`, `INTERNAL` |
 | `query` | `{districtCode, classLevel, schoolCategory, targetDate}` | ✔ | `targetDate` within −30…+30 days of today IST |
 | `uiLanguage` | `en` \| `hi` | ✔ | Result copy language |
-| `document` | object | ✔ | `{sha256, mimeType, sizeBytes, pages, s3Key, ocrKey, ocrProvider, ocrMeanConfidence, ocrCacheHit}` filled by the worker |
+| `document` | object | ✔ | `{sha256, mimeType, sizeBytes, pages, s3Key, ocrKey, ocrProvider, ocrMeanConfidence, ocrCacheHit}` filled by the worker. M4 adds `renderKeys: [{page, key}]` (C5 page images) and, after extraction, `textChars` and `alnumRatio` (gate G-1 inputs, kept so assisted review can re-run the engine) |
 | `extraction` | object \| null | opt | `{method: "BEDROCK_PLUS_RULES" \| "RULES_ONLY", modelId, fields: ExtractedDocument, dropped: [{field, reason}]}`. `fields.exceptions` (C12, from `engine-1.3.0`) is optional: records written earlier lack it and need no migration; `schemaVersion` stays `"1"` |
-| `result` | `VerificationResult` \| null | opt | §5.3 |
+| `result` | `VerificationResult` \| null | opt | §5.3. The OCR-only result; never changed by assisted review |
+| `review` | object | opt | M4, additive. Absent until a person types a value. `{corrections: Correction[], assistedResult: VerificationResult \| null, updatedAt}`. `Correction = {correctionId: "cor_<n>", field: "issueDate" \| "orderNumber", value, origin: "USER_ENTERED", enteredBy: string \| null, note: string \| null, enteredAt, ocr: {status, value, candidates, quote, page, lineIds}, outcome: "USED" \| "SAME_AS_DOCUMENT" \| "CONFLICTS_WITH_DOCUMENT", supersededBy: string \| null}`. Written only when `status = COMPLETE` (conditional). Same TTL as the item (BACKEND 6.11) |
 | `engineVersion`, `schemaVersion` | string | ✔ | e.g. `"engine-1.0.0"`, `"1"` |
 | `createdAt`, `updatedAt`, `startedAt`, `completedAt` | ISO UTC | ✔/opt | |
 | `expiresAt` | number | ✔ | TTL |
@@ -238,7 +241,7 @@ ExtractedField<T> = {
   candidates: T[],                 // when AMBIGUOUS
   quote: string | null,            // verbatim OCR text the value came from
   page: int | null, lineIds: string[],
-  parsedBy: "RULES" | "LLM_CONFIRMED_BY_RULES",
+  parsedBy: "RULES" | "LLM_CONFIRMED_BY_RULES" | "HUMAN_ENTERED",  // HUMAN_ENTERED: only inside an assisted re-run, never in the stored `extraction`
   ocrConfidence: number | null     // min confidence of the lines used (0–100), null for unscored provider
 }
 ExtractedDocument = {
@@ -298,7 +301,8 @@ The schema has **no** `schoolOpen`, `isClosed`, `isFake` or "genuine" field (che
 
 | Bucket | Key | Content | Lifecycle |
 |---|---|---|---|
-| `data` | `uploads/<uploadId>` | Parent's file | Expire after **1 day** |
+| `data` | `uploads/<uploadId>/original` | Parent's file (M4, C5; was `uploads/<uploadId>`) | Expire after **1 day** |
+| `data` | `uploads/<uploadId>/p<N>.png` | Browser render of PDF page N without usable text (C5) | Expire after **1 day** |
 | `data` | `ocr/<sha256>.json` | `OcrDocument` (below) | Expire after **7 days** |
 | `corpus` | `orders/<orderId>/<sourceId>.<ext>` | Original official file | Versioned, no expiry |
 | `corpus` | `manifest.json` | `{path, sha256, retrievedAt}[]` | Versioned |

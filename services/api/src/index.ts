@@ -11,3 +11,7 @@ export * from './adapters/ocr/tesseract.js';
 export * from './document/image-header.js';
 export * from './document/pdf-text.js';
 export * from './document/assemble.js';
+export * from './app.js';
+export * from './local.js';
+export * from './pipeline/worker.js';
+export * from './pipeline/review.js';

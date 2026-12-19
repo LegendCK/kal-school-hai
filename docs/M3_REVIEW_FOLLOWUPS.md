@@ -35,7 +35,13 @@ What was and was not compared:
 
 **If `circular2.jpg` is to become a corpus order:** the owner records its official listing and file URL, the hash of the original file, and the printed facts from the original, through the normal curation path. A reading of the JPEG by OCR is never a source for corpus facts.
 
-## 2. Handwritten fields and the human-review workflow (proposal)
+## 2. Handwritten fields and the human-review workflow (implemented in M4)
+
+**Status (19 Dec 2026):** implemented on `m4-backend` as BACKEND 6.11 (rules H-0..H-2), backend only; the UI is M5. Differences from the proposal below:
+- the origin is not a property on each extracted field. The OCR `extraction` stays as read. Typed values live in `review.corrections` (`origin: USER_ENTERED`), and the review view shows the three origins side by side;
+- there are new codes `REVIEW_USER_ENTRY_CONFLICT`, `REVIEW_USER_ENTRY_UNCONFIRMED` and `W_USER_ENTERED_VALUE_USED`; the verdict set is unchanged;
+- entries go to `POST /v1/verifications/{id}/corrections`, not a re-verification request body.
+
 
 Current behaviour, unchanged: handwritten reference numbers and dates are not read. A number with an unreadable part is `PARTIAL` (N-10). An unreadable date is `ABSENT`. The engine returns `REVIEW_REQUIRED` (`REVIEW_MISSING_ISSUE_DATE`). No handwriting model is proposed.
 

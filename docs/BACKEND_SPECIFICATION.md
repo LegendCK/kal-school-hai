@@ -331,10 +331,11 @@ Each rule evaluation appends a `RuleTrace {ruleId, outcome, detail, inputs}`. Ev
 | `CONFLICT_FIELD_DIFFERS` | CONFLICT | C-5 |
 | `SUPERSEDED_BY_EXPLICIT_RELATION`, `SUPERSEDED_BY_CURATOR_POLICY` | SUPERSEDED | R-5 |
 | `UNVERIFIED_NO_MATCHING_ORDER`, `UNVERIFIED_LOOKALIKE_OF_INDEXED_ORDER`, `UNVERIFIED_ORDER_NOT_IN_FORCE_FOR_DATE`, `UNVERIFIED_INDEX_EMPTY` | UNVERIFIED | U-1, U-2, R-5, A-0 |
-| `REVIEW_OCR_LOW_CONFIDENCE`, `REVIEW_MISSING_AUTHORITY`, `REVIEW_MISSING_ISSUE_DATE`, `REVIEW_MISSING_INSTRUCTION`, `REVIEW_AMBIGUOUS_FIELD`, `REVIEW_MULTIPLE_ORDERS_DETECTED`, `REVIEW_EXTRACTION_INVALID`, `REVIEW_UNGROUNDED_VALUE`, `REVIEW_AMBIGUOUS_ANCHOR`, `REVIEW_UNREADABLE_DOCUMENT`, `REVIEW_UNSCORED_OCR_DISAGREEMENT`, `REVIEW_SCHOOL_TYPE_NEEDED`, `REVIEW_EXCEPTION_UNRESOLVED` | REVIEW_REQUIRED | G-rules, A-3, E-1 |
+| `REVIEW_OCR_LOW_CONFIDENCE`, `REVIEW_MISSING_AUTHORITY`, `REVIEW_MISSING_ISSUE_DATE`, `REVIEW_MISSING_INSTRUCTION`, `REVIEW_AMBIGUOUS_FIELD`, `REVIEW_MULTIPLE_ORDERS_DETECTED`, `REVIEW_EXTRACTION_INVALID`, `REVIEW_UNGROUNDED_VALUE`, `REVIEW_AMBIGUOUS_ANCHOR`, `REVIEW_UNREADABLE_DOCUMENT`, `REVIEW_UNSCORED_OCR_DISAGREEMENT`, `REVIEW_SCHOOL_TYPE_NEEDED`, `REVIEW_EXCEPTION_UNRESOLVED` | REVIEW_REQUIRED | G-rules, A-3, E-1, E-2 |
+| `REVIEW_USER_ENTRY_CONFLICT`, `REVIEW_USER_ENTRY_UNCONFIRMED` | REVIEW_REQUIRED | H-1, H-2 (assisted review, M4; only in `review.assistedResult`) |
 | `NOT_APPLICABLE_DISTRICT`, `NOT_APPLICABLE_CLASS`, `NOT_APPLICABLE_SCHOOL_CATEGORY` | NOT_APPLICABLE | S-1, R-1 |
 
-Warnings: `W_CONTESTED_AUTHORITIES`, `W_INDEX_STALE`, `W_OPEN_ENDED_NO_END_DATE`, `W_EFFECTIVE_DATE_ASSUMED_FROM_ISSUE`, `W_SUPERSESSION_IS_CURATOR_READING`, `W_SCHOOL_NOTICE_NOT_COVERED`, `W_AI_EXTRACTION_UNAVAILABLE`, `W_UPLOAD_COVERS_PART_OF_ORDER`, `W_BOARD_SCOPE_NOT_CHECKED`, `W_SCHOOL_CATEGORY_EXCEPTION_NOTED`.
+Warnings: `W_CONTESTED_AUTHORITIES`, `W_INDEX_STALE`, `W_OPEN_ENDED_NO_END_DATE`, `W_EFFECTIVE_DATE_ASSUMED_FROM_ISSUE`, `W_SUPERSESSION_IS_CURATOR_READING`, `W_SCHOOL_NOTICE_NOT_COVERED`, `W_AI_EXTRACTION_UNAVAILABLE`, `W_UPLOAD_COVERS_PART_OF_ORDER`, `W_BOARD_SCOPE_NOT_CHECKED`, `W_SCHOOL_CATEGORY_EXCEPTION_NOTED`, `W_USER_ENTERED_VALUE_USED` (assisted review only).
 
 ### 6.10 Language and safety invariants (tested)
 
@@ -343,6 +344,21 @@ Warnings: `W_CONTESTED_AUTHORITIES`, `W_INDEX_STALE`, `W_OPEN_ENDED_NO_END_DATE`
 3. `MATCH` requires: grounded fields, OCR gates passed, eligible order, in force, unshadowed.
 4. The LLM output path cannot reach `verify()` except through `ExtractedDocument` after grounding.
 5. Absence of governing orders is represented as an empty list, never as "open".
+
+### 6.11 Assisted review: typed values for unreadable critical fields (M4, owner decision 19 Dec 2026)
+
+A person may type `issueDate` or `orderNumber` when the document shows it but OCR could not read it (typically handwriting). This runs in the API (`services/api/src/pipeline/review.ts`); `verify()` and its rules are unchanged.
+
+- **Storage.** Each entry is a `Correction` in `review.corrections` on the verification: `origin: USER_ENTERED`, the value, `enteredBy` and `note` as given, `enteredAt`, and a snapshot of the OCR field at that moment (`status`, value, candidates, quote, page, `lineIds`). The OCR `extraction` and the OCR-only `result` are never modified. A later entry for the same field sets `supersededBy` on the earlier one; history is kept.
+- **Origins stay separate.** The review view shows, per field, the `OCR_EXTRACTED` snapshot, the `USER_ENTERED` value and the `SOURCE_VERIFIED` value of the matched saved order, side by side; they are never merged.
+
+| ID | Rule |
+|---|---|
+| H-1 | **An entry that contradicts the document is not used.** Readable OCR value (`FOUND`) different from the entry, or an `AMBIGUOUS` field whose candidates do not include it ⇒ outcome `CONFLICTS_WITH_DOCUMENT`; the assisted result is `REVIEW_REQUIRED` (`REVIEW_USER_ENTRY_CONFLICT`) with no matched order. Equal to the readable value ⇒ `SAME_AS_DOCUMENT` (nothing to re-run; no assisted result) |
+| H-0 | **Used only as a lookup anchor.** Otherwise (`ABSENT`, or one of the candidates) ⇒ `USED`: `verify()` runs again with the field set to the entry (`parsedBy: HUMAN_ENTERED`, no quote, no line evidence). Every other field is still the one read from the document. Warning `W_USER_ENTERED_VALUE_USED`; trace `H-0` names the correction ids |
+| H-2 | **No definite result from an entry alone.** If the re-run gives `MATCH` or `SUPERSEDED`, it stands only when the document's own instruction was paired with the order (`C-2` passed) and nothing differed; otherwise, and always for `CONFLICT` (a difference seen only through a typed anchor may mean the entry chose the wrong order), the assisted result is `REVIEW_REQUIRED` (`REVIEW_USER_ENTRY_UNCONFIRMED`). All other rules (E-1/E-2 exceptions, applicability, gates) apply unchanged |
+
+The assisted result is stored as `review.assistedResult`, beside the OCR-only `result`. An entry is never evidence that a notice was issued by the office it names.
 
 ## 7. Official-order management (backend)
 
@@ -391,13 +407,24 @@ Secrets: only the IP-hash key (SSM Parameter Store SecureString). No third-party
 |---|---|
 | Idempotent creation | `IDEM#clientRequestId` conditional put in the same transaction as the verification |
 | Idempotent worker | `QUEUED → OCR_RUNNING` conditional update with `attempts + 1`; a second invocation fails the condition and exits; each later transition is also conditional on the expected prior state |
-| Retries | OCR provider: tesseract none (deterministic, one attempt, timeout 90 s); Textract 3× (jitter) when enabled; Bedrock 1 repair retry when enabled; DynamoDB SDK default retries (3); S3 SDK default. **No automatic worker retry** (async `retryAttempts: 0`) |
-| Stuck jobs | `GET` derives `FAILED(TIMEOUT)` when a non-terminal item is older than 5 min; admin reprocess can re-queue |
+| Retries | OCR provider: tesseract none (deterministic, one attempt, timeout 90 s); Textract 3× (jitter) when enabled; Bedrock 1 repair retry when enabled; DynamoDB SDK default retries (3); S3 SDK default. **No automatic redelivery of the worker invoke** (async `retryAttempts: 0`). M4: the worker itself re-queues a job once after a storage outage (`StorageError`; at most 2 attempts in all), then `FAILED(STORAGE_ERROR)`, retryable. Any other error ⇒ `FAILED(INTERNAL)` at once, not retried |
+| Stuck jobs | `GET` (status, result and every read of the verification) marks a non-terminal item older than 5 min (from `createdAt`) `FAILED(TIMEOUT)`, retryable, by a conditional update; a worker that finishes later cannot overwrite it. Admin reprocess can re-queue (not built yet) |
 | Partial failure | Result is written once, atomically, on completion; no partial verdicts are ever visible |
 | Graceful degradation | Bedrock disabled or failing ⇒ rules-only extraction (+ `W_AI_EXTRACTION_UNAVAILABLE` only if Bedrock was expected); paid OCR error ⇒ `tesseract`; OCR failure ⇒ `FAILED(OCR_UNAVAILABLE)` (retryable); index unreadable ⇒ `FAILED(STORAGE_ERROR)` (never a guessed verdict) |
 | Error sanitisation | Internal errors logged with `requestId`; clients get a fixed message per code |
 
-## 10. Logging and metrics
+### 9.1 Processing lifecycle as built (M4, `services/api/src/pipeline/worker.ts`)
+
+| Step | Status after | What happens |
+|---|---|---|
+| Create (`POST /v1/verifications`) | `QUEUED` | Upload record found; the original (and each declared page render) re-checked for exact size, SHA-256 and magic bytes (415 otherwise); record written with the idempotency key; daily cap counted; job queued |
+| Worker start | `OCR_RUNNING` | Conditional `QUEUED → OCR_RUNNING`, `attempts + 1`, worker request id recorded; a duplicate delivery fails the condition and exits |
+| Read | `OCR_RUNNING` | `readDocument` (M3): limits before OCR, PDF text layer or Tesseract per page. Outside the limits or not a real PDF/image ⇒ `FAILED` (`UNSUPPORTED_FILE` / `TOO_MANY_PAGES`, not retryable). A page not read ⇒ `COMPLETE` with `REVIEW_UNREADABLE_DOCUMENT` (trace `COVERAGE`), no extraction |
+| Extract | `EXTRACTING` | OCR document saved (`ocr/<sha256>.json`); `extractRules` + `groundAndMerge` (rules only); exceptions kept in `extraction.fields.exceptions` |
+| Verify | `VERIFYING` | `verify()` against the district's saved orders and index metadata, today in IST |
+| Done | `COMPLETE` | Result, evidence and trace written once, atomically |
+
+
 
 Structured JSON (Powertools Logger). Fields: `requestId`, `verificationId`, `stage`, `durationMs`, `verdict`, `reasonCodes`, `ocrProvider`, `cacheHit`. **Never logged:** OCR text, quotes, uploaded bytes, IPs (only `ipHash` prefix). Metrics (namespace `KalSchoolHai`): `VerificationCompleted{verdict}`, `VerificationFailed{code}`, `OcrLatencyMs`, `BedrockLatencyMs`, `BedrockFallback`, `OcrCacheHit`, `DailyCapHit`, `RateLimited`. Alarms are listed in [INFRASTRUCTURE_DEPLOYMENT.md](INFRASTRUCTURE_DEPLOYMENT.md) §9.
 

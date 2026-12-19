@@ -1,6 +1,6 @@
-import { isVerdictEligible, type IndexMeta, type OcrProviderId, type OfficialOrder, type ProcessingStatus, type VerificationRecord, type VerificationResult } from '@ksh/shared';
+import { isVerdictEligible, type IndexMeta, type OcrProviderId, type OfficialOrder, type ProcessingStatus, type Review, type UploadRecord, type VerificationRecord, type VerificationResult } from '@ksh/shared';
 import { contentHash } from '../canonical.js';
-import { ConditionFailed, type OpsRepository, type OrderRepository, type StoredOrder, type VerificationRepository } from '../ports.js';
+import { ConditionFailed, StorageError as StorageErrorImpl, type BlobStore, type OpsRepository, type OrderRepository, type StoredOrder, type UploadRepository, type VerificationRepository } from '../ports.js';
 
 /** In-memory adapters for local tests and the dev server. Refused inside Lambda by config (ADAPTERS guard). */
 
@@ -91,8 +91,54 @@ export class MemoryVerificationRepository implements VerificationRepository {
     Object.assign(v, structuredClone(patch), { status: 'COMPLETE', result: structuredClone(result) });
   }
 
+  async putReview(id: string, review: Review) {
+    const v = this.items.get(id);
+    if (!v || v.status !== 'COMPLETE') throw new ConditionFailed('not COMPLETE');
+    v.review = structuredClone(review);
+    v.updatedAt = review.updatedAt;
+  }
+
   async delete(id: string) {
     this.items.delete(id);
+  }
+}
+
+export class MemoryUploadRepository implements UploadRepository {
+  readonly items = new Map<string, UploadRecord>();
+  async put(u: UploadRecord) {
+    if (this.items.has(u.uploadId)) throw new ConditionFailed('upload exists');
+    this.items.set(u.uploadId, structuredClone(u));
+  }
+  async get(id: string, now: Date) {
+    const u = this.items.get(id);
+    return u && u.expiresAt * 1000 > now.getTime() ? structuredClone(u) : null;
+  }
+  async delete(id: string) {
+    this.items.delete(id);
+  }
+}
+
+/** In-memory object store. `failNext` lets tests simulate a storage outage for the next N calls. */
+export class MemoryBlobStore implements BlobStore {
+  readonly objects = new Map<string, Uint8Array>();
+  failNext = 0;
+  private check() {
+    if (this.failNext > 0) {
+      this.failNext -= 1;
+      throw new StorageErrorImpl('simulated storage outage');
+    }
+  }
+  async put(key: string, bytes: Uint8Array) {
+    this.check();
+    this.objects.set(key, new Uint8Array(bytes));
+  }
+  async get(key: string) {
+    this.check();
+    const b = this.objects.get(key);
+    return b ? new Uint8Array(b) : null;
+  }
+  async deletePrefix(prefix: string) {
+    for (const k of [...this.objects.keys()]) if (k.startsWith(prefix)) this.objects.delete(k);
   }
 }
 

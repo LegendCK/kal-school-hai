@@ -6,6 +6,54 @@ Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** 
 
 ---
 
+## M4: local backend (branch `m4-backend`, from M3 closeout `8b34843`; not merged)
+
+Date: 2026-12-19 (IST). Local only: no AWS call, no deployment, no cloud resource. Everything runs on in-memory adapters with Tesseract.js; no AWS client is constructed.
+
+### Implemented
+
+- **Workflow** (`services/api/src/app.ts`, `pipeline/worker.ts`, `local.ts`): upload ticket (C5 set: original + PDF page renders) → upload → create verification (exact size, SHA-256 and magic-byte re-check; idempotent on `clientRequestId`) → queued job → M3 `readDocument` (text layer or Tesseract `eng+hin`) → `extractRules` + `groundAndMerge` (rules only) → `verify()` against the district's saved orders → result with evidence and trace persisted → status, result, OCR and evidence endpoints. BACKEND 9.1 has the step table.
+- **Endpoints served locally:** 1-15 of API_SPECIFICATION 2 (admin 16-20 not built), plus `POST …/corrections` and `GET …/review`. The local upload target `PUT /local-uploads/...` stands in for the S3 presigned POST. Rate limit per hashed client address (429 + `retry-after`); daily cap (503).
+- **Job lifecycle and errors:** `QUEUED → OCR_RUNNING → EXTRACTING → VERIFYING → COMPLETE`, every step a conditional transition.
+  - Not a real PDF/image, or outside the limits ⇒ `FAILED` (`UNSUPPORTED_FILE`/`TOO_MANY_PAGES`, not retryable).
+  - A page not read ⇒ `COMPLETE` + `REVIEW_UNREADABLE_DOCUMENT` (trace `COVERAGE`). A partial document is never verified.
+  - Storage outage ⇒ re-queued once, then `FAILED(STORAGE_ERROR)`, retryable. Any other error ⇒ `FAILED(INTERNAL)` at once, with a fixed message.
+  - Unfinished after 5 min ⇒ `FAILED(TIMEOUT)` on the next read; a late worker cannot overwrite it.
+  - A duplicate job is ignored.
+- **Human-assisted review** (BACKEND 6.11, rules H-0..H-2; owner decision 19 Dec 2026): typed `issueDate`/`orderNumber` stored as `USER_ENTERED` with `enteredBy`, `note`, time, an OCR snapshot and supersession history. Used only as a lookup anchor; a contradicting entry is not used (`REVIEW_USER_ENTRY_CONFLICT`); a definite assisted result needs the document's own instruction to agree with the saved order (else `REVIEW_USER_ENTRY_UNCONFIRMED`). The OCR-only `result` never changes; the assisted result is `review.assistedResult`.
+- **Exceptions:** upload exceptions are stored in `extraction.fields.exceptions` and decided by E-1. Exceptions recorded on official orders are now decided by the new rule E-2 (`engine-1.5.0`, commit `b58e036`): a material one that may cover the parent's school type ⇒ `REVIEW_EXCEPTION_UNRESOLVED`.
+- **Dev server** (`npm run dev:server`): the full API over node:http on 127.0.0.1 with Tesseract.js; `ADAPTERS=memory` and `OCR_PROVIDER=tesseract` are forced whatever the environment says.
+
+### Contract changes (additive, documented)
+
+- Shared enums: reason codes `REVIEW_USER_ENTRY_CONFLICT`, `REVIEW_USER_ENTRY_UNCONFIRMED`; warning `W_USER_ENTERED_VALUE_USED`; `parsedBy` `HUMAN_ENTERED` (only inside an assisted re-run). New zod: `CorrectionRequest`, `Correction`, `Review`, `OcrSnapshot`, `CORRECTABLE_FIELDS`, `CORRECTION_OUTCOMES`, `VALUE_ORIGINS`, upload set schemas (`packages/shared/src/api.ts`).
+- OpenAPI: C5 `UploadRequest` (set form; the M1 single form still accepted), `UploadTicket.method/renders`, `Verification.review`, the two review paths and their schemas. K-01 extended to the new enums; a new contract test checks that every `$ref` resolves.
+- DATABASE_SCHEMA: `review` attribute, `document.renderKeys/textChars/alnumRatio`, the upload item, S3 keys `uploads/<id>/original` and `uploads/<id>/p<N>.png`.
+- M3-0 C5 was marked "breaking (API not built yet)"; the old form is kept, so no client breaks.
+- Upload record TTL set to the documented 2 days.
+
+### Validation (portable Node v26.15.1)
+
+- `npx tsc -p tsconfig.json --noEmit`: 0 errors.
+- `npx vitest run`: 28 files, 552 tests passed, 0 failed. New: `tests/m4/backend.test.ts`, `tests/m4/review.test.ts`, and `tests/m4/tesseract-e2e.test.ts` (real Tesseract on the synthetic Fixture A image: MATCH). The dev-server test now runs a real HTTP upload.
+- Engine coverage (v8): 99.28 % statements, 96.45 % branches, 100 % functions, 100 % lines (baseline held). New API files: `app.ts` 91.6 % statements, `worker.ts` 90.4 %, `review.ts` 96.7 %.
+- `npm run corpus:validate`: 2 orders, 0 errors, 0 warnings.
+- Bugs the tests found and fixed:
+  - `CorrectionRequest` silently dropped unknown keys (`.strict()` inside an intersection); restructured.
+  - The worker retried non-transient errors, and stuck jobs were not timed out, both against BACKEND 9.
+  - The index-status notice contained a forbidden phrase.
+
+### Not done / limitations
+
+- AWS adapters for the new ports: S3 blob store and presigned POST, the upload repository, the async-invoke job queue, the Lambda/API Gateway handler adapter. DynamoDB `putReview` is code only and has never run against AWS.
+- Admin endpoints 16-20 are not built. The source-file endpoint always answers 404 locally, because no saved copies are held.
+- An OCR engine that fails to start shows as an unreadable page (`REVIEW_UNREADABLE_DOCUMENT`), not `FAILED(OCR_UNAVAILABLE)`.
+- No optimistic concurrency on corrections: two simultaneous entries for one verification can lose one. The in-memory idempotency key does not expire after 24 h. There is no OCR cache (`ocrCacheHit` is always false).
+- Corrections are anonymous (`enteredBy` is self-described). There is no reviewer authentication yet.
+- The UI for review is M5. Calibration thresholds stay provisional.
+
+---
+
 ## M3: local OCR and multi-page document reading (branch `m3-ocr`, in progress)
 
 Date: 2026-12-19 (IST). Design: [docs/M3_0_PDF_PAGE_DESIGN.md](docs/M3_0_PDF_PAGE_DESIGN.md) (owner-directed M3-0). Local only: no AWS call, no deployment, no cloud resource. Not merged.
@@ -171,7 +219,7 @@ Details: [docs/M3_REVIEW_FOLLOWUPS.md](docs/M3_REVIEW_FOLLOWUPS.md).
   - Tests first: 9 new cases failed before (5 division, 1 division with district, 3 `संचालित`); the guards passed before and after. Real-sample test: `new_circular2.jpg` now has district `ABSENT` and no readable instruction type.
   - `tests/m3/assets/*.jpg|*.jpeg` are git-ignored. The owner's original `new_circular2.jpg` there is kept, untouched; the identical calibration copy (same SHA-256) stays in `scripts/bench-ocr/samples/real/`.
 - **Review provenance:** the `OCR_EXTRACTED` / `USER_ENTERED` / `SOURCE_VERIFIED` distinction is kept as a requirement. All extracted data, exceptions included, is OCR-extracted, and no user-entry path exists yet.
-- **Still proposals, not implemented:** the human-review workflow (M3_REVIEW_FOLLOWUPS §2) and the calibration plan (≥ 30 documents, held-out set, zero false definite verdicts).
+- **Still proposals, not implemented (at M3):** the human-review workflow (M3_REVIEW_FOLLOWUPS §2; implemented in M4, see above) and the calibration plan (≥ 30 documents, held-out set, zero false definite verdicts).
 
 Validation after these changes:
 

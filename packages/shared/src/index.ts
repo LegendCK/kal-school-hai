@@ -7,3 +7,4 @@ export * from './validate.js';
 export * from './text-quality.js';
 export * from './pdf-lines.js';
 export * from './document-limits.js';
+export * from './api.js';

@@ -1,5 +1,5 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import { isVerdictEligible, type IndexMeta, type OcrProviderId, type OfficialOrder, type ProcessingStatus, type VerificationRecord, type VerificationResult } from '@ksh/shared';
+import { isVerdictEligible, type IndexMeta, type OcrProviderId, type OfficialOrder, type ProcessingStatus, type Review, type VerificationRecord, type VerificationResult } from '@ksh/shared';
 import { contentHash, revKey } from '../canonical.js';
 import { ConditionFailed, type OpsRepository, type OrderRepository, type StoredOrder, type VerificationRepository } from '../ports.js';
 
@@ -196,6 +196,10 @@ export class DynamoVerificationRepository implements VerificationRepository {
       if (isCondition(e)) throw new ConditionFailed(condition);
       throw e;
     }
+  }
+
+  async putReview(id: string, review: Review) {
+    await this.update(id, '#s = :done', { review, updatedAt: review.updatedAt }, { ':done': 'COMPLETE' });
   }
 
   async delete(id: string) {

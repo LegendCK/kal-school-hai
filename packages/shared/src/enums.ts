@@ -48,6 +48,8 @@ export const REASON_CODES = [
   'REVIEW_UNSCORED_OCR_DISAGREEMENT',
   'REVIEW_SCHOOL_TYPE_NEEDED',
   'REVIEW_EXCEPTION_UNRESOLVED',
+  'REVIEW_USER_ENTRY_CONFLICT',
+  'REVIEW_USER_ENTRY_UNCONFIRMED',
   'NOT_APPLICABLE_DISTRICT',
   'NOT_APPLICABLE_CLASS',
   'NOT_APPLICABLE_SCHOOL_CATEGORY',
@@ -66,6 +68,7 @@ export const WARNING_CODES = [
   'W_UPLOAD_COVERS_PART_OF_ORDER',
   'W_BOARD_SCOPE_NOT_CHECKED',
   'W_SCHOOL_CATEGORY_EXCEPTION_NOTED',
+  'W_USER_ENTERED_VALUE_USED',
 ] as const;
 export const WarningCode = z.enum(WARNING_CODES);
 export type WarningCode = z.infer<typeof WarningCode>;
@@ -106,7 +109,8 @@ export const FIELD_STATUSES = ['FOUND', 'AMBIGUOUS', 'ABSENT'] as const;
 export const FieldStatus = z.enum(FIELD_STATUSES);
 export type FieldStatus = z.infer<typeof FieldStatus>;
 
-export const PARSED_BY = ['RULES', 'LLM_CONFIRMED_BY_RULES'] as const;
+/** HUMAN_ENTERED: a value typed by a person in assisted review (M4); never produced by extraction. */
+export const PARSED_BY = ['RULES', 'LLM_CONFIRMED_BY_RULES', 'HUMAN_ENTERED'] as const;
 export const ParsedBy = z.enum(PARSED_BY);
 
 export const DATE_STATUSES = ['STATED', 'NOT_STATED', 'UNKNOWN'] as const;

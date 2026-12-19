@@ -39,6 +39,11 @@ describe('K-01 OpenAPI enums equal the zod enums', () => {
     ['exception.subject', sch.Clause.properties.exceptions.items.properties.subject.enum, S.EXCEPTION_SUBJECTS],
     ['exception.effect', sch.Clause.properties.exceptions.items.properties.effect.enum, S.EXCEPTION_EFFECTS],
     ['ExtractedException.kind', sch.ExtractedException.properties.kind.enum, S.EXTRACTED_EXCEPTION_KINDS],
+    ['CorrectionRequest.field', sch.CorrectionRequest.properties.field.enum, S.CORRECTABLE_FIELDS],
+    ['Correction.field', sch.Correction.properties.field.enum, S.CORRECTABLE_FIELDS],
+    ['Correction.outcome', sch.Correction.properties.outcome.enum, S.CORRECTION_OUTCOMES],
+    ['ValueOrigin', sch.ValueOrigin.enum, S.VALUE_ORIGINS],
+    ['UploadOriginal.contentType', sch.UploadOriginal.properties.contentType.enum, S.UPLOAD_CONTENT_TYPES],
   ];
   for (const [name, openapi, zod] of pairs) {
     it(name, () => expect(sorted(openapi)).toEqual(sorted(zod)));
@@ -94,5 +99,19 @@ describe('K-06 DATABASE_SCHEMA item shapes equal the zod schemas', () => {
   });
   it('the result schema has no open/closed/fake/genuine field', () => {
     for (const k of keys(S.VerificationResult)) expect(k).not.toMatch(/schoolOpen|isClosed|isFake|genuine/i);
+  });
+});
+
+describe('OpenAPI references', () => {
+  it('every $ref points at a defined component', () => {
+    const doc = parse(readFileSync(join(ROOT, 'docs/openapi/openapi.yaml'), 'utf8')) as Record<string, any>;
+    const refs: string[] = [];
+    const walk = (v: unknown) => {
+      if (Array.isArray(v)) v.forEach(walk);
+      else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) k === '$ref' ? refs.push(String(x)) : walk(x);
+    };
+    walk(doc);
+    const missing = [...new Set(refs)].filter((r) => r.replace(/^#\//, '').split('/').reduce<any>((o, k) => o?.[k], doc) === undefined);
+    expect(missing).toEqual([]);
   });
 });
