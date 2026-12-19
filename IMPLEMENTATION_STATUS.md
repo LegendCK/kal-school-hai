@@ -6,6 +6,71 @@ Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** 
 
 ---
 
+## M3: local OCR and multi-page document reading (branch `m3-ocr`, in progress)
+
+Date: 2026-12-19 (IST). Design: [docs/M3_0_PDF_PAGE_DESIGN.md](docs/M3_0_PDF_PAGE_DESIGN.md) (owner-directed M3-0). Local only: no AWS call, no deployment, no cloud resource. Not merged.
+
+### Implemented
+
+| Module | Where | Contract |
+|---|---|---|
+| Text-quality checks, PDF line builder, whole-document limits | `packages/shared/src/{text-quality,pdf-lines,document-limits}.ts` | none |
+| `pdf-text` provider id; page `source`, `quality`, `renderSha256` (optional) | zod `enums.ts`/`schemas.ts`, OpenAPI, API_SPECIFICATION (regenerated), DATABASE_SCHEMA | C1, C2 (additive) |
+| Worker PDF text reader, every page (`pdfjs-dist` 6.5.438 legacy, text only, no fonts, no XFA, no fetches) | `services/api/src/document/pdf-text.ts` | C7 |
+| PNG/JPEG header reader (magic bytes) | `services/api/src/document/image-header.ts` | none |
+| Tesseract.js 7.0.0 reader + `TesseractProvider` (bundled `eng`/`hin` LSTM data, no download, no cache, 60 s start-up and page timeouts) wired into the provider factory | `services/api/src/adapters/ocr/{tesseract,factory}.ts` | none |
+| Whole-document reading: limits before any OCR (CS-09), TEXT_LAYER/OCR per page, coverage rule, `OcrDocument` assembly | `services/api/src/document/assemble.ts` | C3, C9 |
+
+Engine, verdict rules, M1 tests and the corpus are unchanged (`git diff main -- packages/engine tests/golden tests/synthetic tests/contract corpus` is empty). C5, C6, C8, C10, C11 (upload set, config defaults, frontend, storage, endpoint 9) remain M4/M5.
+
+### Validation (portable Node v26.15.1, run from `C:\`)
+
+```
+npx tsc -p tsconfig.json --noEmit        -> exit 0
+npx vitest run                           -> Test Files 18 passed (18) | Tests 393 passed (393)
+  new: packages/shared/src/document-reading.test.ts 18, tests/m3/document.test.ts 14,
+       tests/m3/tesseract.test.ts 7, tests/m3/real-samples.test.ts 2 (skipped where the samples are absent)
+npm run corpus:validate                  -> 2 orders, 2 provenance supplements, 0 errors, 0 warnings
+```
+
+Mutation checks on the new safety logic (each applied, run on `tests/m3`, reverted; `diff` confirmed restored):
+
+```
+M1 remove the whole-document limit check            -> 1 failed | 20 passed
+M2 disable the pre-OCR coverage-gap check           -> 2 failed | 19 passed
+M3 Hindi as primary language (hin+eng)              -> 6 failed | 15 passed
+M4 provider always 'tesseract'                      -> 1 failed | 20 passed
+```
+
+### OCR findings
+
+Synthetic images (`tests/m3/assets`, reconstructed fixture text, clean renders): see design §10. With `hin+eng` Tesseract misreads Latin digits (`कक्षा 12` → `कक्षा 2` at line confidence 67, which passes the provisional field gate of 60); with `eng+hin` every digit is exact. **Default set to `eng+hin` (same data), pending owner confirmation.**
+
+Owner's official circulars (19 Dec 2026; kept git-ignored in `scripts/bench-ocr/samples/real/`, not redistributed):
+
+| | circular1.png (DM, 17-12-2026, Fixture A's order) | circular2.jpg (DM, 10-01-2024, not in corpus) |
+|---|---|---|
+| Size, mean confidence (`eng+hin`) | 615 × 946 PNG, 82.4 | 700 × 1024 JPEG, 85.3 |
+| Printed body text | Read almost exactly | Read almost exactly |
+| Printed digits, `eng+hin` | Correct (`12`, `0522-…`) | Correct (`11`, `13`, `8`, `9`, `12`, `2024`) |
+| Printed digits, `hin+eng` | `12` → `t2` | `11` → `0`, `13` → `73`, `10:00` → `000` |
+| Separators in numbers | `09:30` → `0930` | `10:00` → `1000`, `13.01.2024` → `13012024` |
+| Handwritten पत्रांक / दिनांक | Not read | Not read |
+| Engine result as read | REVIEW_REQUIRED, `REVIEW_MISSING_ISSUE_DATE` | REVIEW_REQUIRED, `REVIEW_MISSING_ISSUE_DATE` |
+| With a typed date line injected (diagnostic only) | REVIEW_REQUIRED, `REVIEW_MISSING_INSTRUCTION` | REVIEW_REQUIRED, `REVIEW_MISSING_INSTRUCTION` |
+| Time per page (laptop) | ~2.0 s | ~3.7 s |
+
+What this shows: OCR fails safe on both real orders (no wrong definite verdict), but **no real circular gets an answer yet**. Causes, in order: (1) handwritten reference number and date; (2) the M1 rule extractor's patterns fit the reconstructed wording, not the real one ("प्री-प्राइमरी से 12 तक की कक्षाओं", a sentence wrapped over three lines), so no instruction is found even with a readable date and restored colons; (3) OCR drops `:` and `.` inside times and dates; (4) the extractor took the issuer of circular2 from the प्रतिलिपि copy list (`BSA_LUCKNOW`, the order is the DM's). Items 2 and 4 are M1 extractor changes and need owner approval; nothing was changed.
+
+### Not done / limitations
+
+- Calibration (M3-7) of `OCR_MEAN_MIN_TESSERACT` / `OCR_FIELD_MIN_TESSERACT`: two real samples are not enough; thresholds stay provisional.
+- Browser side (PDF.js render, upload set) and the worker handler: M4/M5.
+- tesseract.js returns no worker handle until start-up finishes, so a start-up that hangs cannot be terminated, only abandoned after the timeout.
+- Vitest 5.1.2 still fails every file when run from a lowercase `c:\` working directory (pre-existing).
+
+---
+
 ## Preparation for local-first work (branch `prep-local-first`)
 
 Date: 2026-12-19 (IST). Owner decision: **NO-GO for M2 as documented; local-first order** (ROADMAP §3.1): T1 safety guard → local tooling → M3 → M4 (local) → M5 (local) → M2 infrastructure and one owner-run deployment. No M3 feature work has started.

@@ -357,7 +357,7 @@ Same validation module as the script (`packages/shared/validateOrder`), so the t
 | `ENABLE_TEXTRACT` | `false` | must be `true` to construct `TextractProvider` |
 | `ENABLE_BEDROCK` | `false` | must be `true` to construct any Bedrock adapter |
 | `OCR_MEAN_MIN_TESSERACT`, `OCR_FIELD_MIN_TESSERACT` | `65`, `60` | provisional; calibrated in M3 |
-| `TESSERACT_LANGS` | `hin+eng` | |
+| `TESSERACT_LANGS` | `eng+hin` (constant in `adapters/ocr/tesseract.ts`) | Same data as `hin+eng`, English primary so Latin digits are read correctly ([M3_0 §10](M3_0_PDF_PAGE_DESIGN.md)); pending owner confirmation |
 | `BEDROCK_ENABLED` | `false` | `true` ⇒ LLM locator (requires `ENABLE_BEDROCK`); `false` ⇒ rules only |
 | `BEDROCK_MODEL_ID` | *(set in M0 from the console; not hard-coded)* | model or inference profile id |
 | `BEDROCK_TIMEOUT_MS` | `20000` | |

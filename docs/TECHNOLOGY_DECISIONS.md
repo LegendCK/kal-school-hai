@@ -227,6 +227,8 @@ Cost control: the worker counts pages with `pdf-lib` 1.17.1 (`PDFDocument.load(.
 
 **Owner OCR decision (19 Dec 2026, unchanged):** use embedded PDF text where a PDF has a usable text layer; otherwise `tesseract.js` with `hin+eng` for scanned PDFs and images. All extracted text is untrusted evidence, never a verdict. Textract and Bedrock stay outside the current plan; no other OCR engine is selected. The current default path above does **not** yet use embedded text; how to add it is still open:
 
+> **M3 finding (19 Dec 2026), pending owner confirmation:** the Hindi and English data are both loaded, but in the order `eng+hin` (English primary). With Hindi primary, Tesseract misread the Latin digits of dates and classes on synthetic Hindi and English pages (e.g. `कक्षा 12` → `कक्षा 2` at confidence 67); English primary read every digit correctly. Evidence: [M3_0_PDF_PAGE_DESIGN.md §10](M3_0_PDF_PAGE_DESIGN.md).
+
 > **Superseded (19 Dec 2026):** the page-1-only proposal recorded here earlier was replaced by the owner-directed **multi-page design in [M3_0_PDF_PAGE_DESIGN.md](M3_0_PDF_PAGE_DESIGN.md)**: every page is read in the browser with PDF.js; pages whose embedded text passes deterministic quality checks use that text; the rest are rendered and read with Tesseract.js `hin+eng`; the worker re-extracts the text from the original PDF (text only, no rendering) and enforces whole-document limits and a coverage rule. Contract changes are listed there (C1–C11) with the milestone that implements each; until then, the parts of this section about the upload contract still describe the API as it stands.
 
 ## 4. AWS service inventory (selection summary)
