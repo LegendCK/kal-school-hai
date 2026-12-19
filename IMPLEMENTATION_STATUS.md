@@ -131,28 +131,62 @@ Two documents are not a calibration: thresholds stay provisional and nothing her
 
 Details: [docs/M3_REVIEW_FOLLOWUPS.md](docs/M3_REVIEW_FOLLOWUPS.md).
 
-- **Sample identity:** `circular2.jpg` (DM Lucknow, 10-01-2024, handwritten ref. `20/ओ0एस0डी0/2024`) is **not** Fixture B (BSA Lucknow, `7544/2022-23`, 01-01-2023). It is in no corpus record. `circular1.png` is Fixture A's order by content; byte identity is unproven (an image, not the PDF; no fixture hash recorded). No fixture fact changed. Open question for the owner: Fixture B's listing slug says "dm-order" while its issuer is the BSA.
+- **Sample identity:** `circular2.jpg` (DM Lucknow, 10-01-2024, handwritten ref. `20/ओ0एस0डी0/2024`) is **not** Fixture B (BSA Lucknow, `7544/2022-23`, 01-01-2023). It is in no corpus record. `circular1.png` is Fixture A's order by content; byte identity is unproven (an image, not the PDF; no fixture hash recorded). No fixture fact changed. Fixture B's "dm-order" listing slug: resolved by the owner, who confirmed from the original PDF's letterhead and signature that the issuer is the BSA Lucknow; Fixture B is unchanged, and a URL slug is never issuer evidence.
 - **Real-sample test:** `circular2.jpg` is now verified against an empty index, so it is never compared with Fixture B.
 - **District provenance (rule change):** web addresses and e-mails are no longer district evidence; the span is the whole word. `district.test.ts`: before the fix 7 failed | 1 passed; after, 9 passed (one AMBIGUOUS guard added for coverage). Mutation "web addresses not masked" -> 6 failed | 434 passed. On the real samples the district now comes from the order text (`लखनऊ` on the letterhead or signature line), no longer from `www.lucknow.nic.in`.
 - **Engine version:** `engine-1.0.0` → `engine-1.1.0`. BACKEND 6.1 requires a bump for any rule change; the M3 extractor commit had not done it.
 - **Jurisdiction (owner decision, rule change, `engine-1.2.0`):** the district is read from the letterhead, operative text and signature lines; the distribution list (except signature lines) and addressed offices are masked. Two districts remaining stay `AMBIGUOUS` (review). Tests first: 7 new extractor cases and 1 end-to-end case failed before the change; 2 guards and 1 end-to-end AMBIGUOUS case pass before and after. Mutations: copy list not masked -> 7 failed; addressed offices not masked -> 1 failed; signature lines in the list masked -> 1 failed.
-- **Proposals, not implemented:** human-review workflow with separate `OCR_EXTRACTED` / `USER_ENTERED` / `SOURCE_VERIFIED` origins; optional `ExtractedDocument.exceptions` (contract C12); calibration plan (≥ 30 documents, held-out set, zero false definite verdicts).
+- **Exceptions (owner-approved C12, additive contract, `engine-1.3.0`):**
+  - Optional `ExtractedDocument.exceptions` with kinds `NAMED_SCHOOL_PERMISSION`, `CATEGORY_UNCHANGED` and `NOT_COVERED`.
+  - Each exception keeps its exact text, holder, scope, conditions, page, `lineIds` and whether it is in the distribution list.
+  - The field is in the shared zod schema, so G-4 keeps it.
+  - New rule E-1, evaluated only when the outcome would be MATCH:
+    - an exception whose own confidently read dates, classes or (closed, non-named-school) categories exclude the selection leaves MATCH unchanged;
+    - any other exception gives `REVIEW_REQUIRED` with the new reason code `REVIEW_EXCEPTION_UNRESOLVED`.
+  - An exception never yields CONFLICT, SUPERSEDED or NOT_APPLICABLE.
+  - `parishadiya` was added to the government words.
+  - Tests first: 16 of the first 22 new cases failed before; the 6 that passed were guards or verdict-unchanged cases. 28 cases now (6 added for mutation and coverage gaps).
+  - Mutations, all caught:
+    - every exception resolved: 6 failed;
+    - E-1 never reviews: 6 failed;
+    - OCR confidence ignored: 1 failed;
+    - named school resolved by category: 1 failed;
+    - open-ended wording ignored: 1 failed;
+    - exception sentences also instructions: 2 failed;
+    - extra dates ignored: 1 failed.
+  - Compatibility notes are in M3_REVIEW_FOLLOWUPS §3.
+- **Third real sample, `new_circular2.jpg`** (owner-supplied; local copy in the git-ignored `scripts/bench-ocr/samples/real/`, SHA-256 `196eccc3…4b5954`):
+  - What it is: a divisional Basic Education office letter (6th division, Lucknow, handwritten date 29-05-2023) on merging primary and upper-primary schools. It is not a closure or timing order.
+  - OCR mean confidence 87.4.
+  - Engine result, against both the corpus index and an empty index: REVIEW_REQUIRED (`REVIEW_MISSING_AUTHORITY`). The divisional office is not a known issuer, and the district BSA named only in the copy list was not taken as the issuer.
+  - Handwritten date: OCR misread `29-05-2023` as `29-05-2022` at line confidence 64, which is above the provisional field minimum. The extractor left the date `ABSENT`, because `दिनॉक` is not an issue-date label and the line is outside the header window.
+  - Extractor findings:
+    - a false REVISED_TIMING instruction for classes 1–8 (keyword `संचालित`);
+    - "षष्ठ मण्डल, लखनऊ" (a division) read as district Lucknow.
+  - The local real-sample test now covers it, asserting no issuer, no issue date and no definite verdict.
+- **Review provenance:** the `OCR_EXTRACTED` / `USER_ENTERED` / `SOURCE_VERIFIED` distinction is kept as a requirement. All extracted data, exceptions included, is OCR-extracted, and no user-entry path exists yet.
+- **Still proposals, not implemented:** the human-review workflow (M3_REVIEW_FOLLOWUPS §2) and the calibration plan (≥ 30 documents, held-out set, zero false definite verdicts).
 
 Validation after these changes:
 
 ```
 npx tsc -p tsconfig.json --noEmit     -> exit 0
-npx vitest run                        -> Test Files 22 passed (22) | Tests 440 passed (440)
-M1 suites only                        -> 13 files, 339 passed
+npx vitest run                        -> Test Files 24 passed (24) | Tests 481 passed (481)   (three real samples present locally)
 npm run corpus:validate               -> 2 orders, 2 provenance supplements, 0 errors, 0 warnings
-Engine coverage (stmts/branch/funcs/lines): 99.29 / 96.16 / 100 / 100   (M1 recorded: 99.2 / 95.87 / 100 / 100)
+Engine coverage (stmts/branch/funcs/lines): 99.26 / 96.4 / 100 / 100   (M1 recorded: 99.2 / 95.87 / 100 / 100)
 ```
 
 ### Not done / limitations
 
 - Calibration (M3-7) of `OCR_MEAN_MIN_TESSERACT` / `OCR_FIELD_MIN_TESSERACT`: two real samples are not enough; thresholds stay provisional.
 - Handwritten reference numbers and dates are never read, so real orders like the two samples end in REVIEW until a reviewer or a typed copy supplies them.
-- Exceptions are recognised and kept out of instructions, but `ExtractedDocument` has no field to return them yet, so they are not returned (proposal C12 in M3_REVIEW_FOLLOWUPS §3, pending approval).
+- Exceptions:
+  - Only three wordings are recognised: a one-school permission; a category with `यथावत`/`remain unchanged`; a category with `लागू नहीं`/`shall not apply`. circular2's council-school vacation sentence is not recognised.
+  - Curated `ClauseException`s are not matched with upload exceptions (R-7 stays informational).
+  - A `दिनांक`-labelled date inside an exception sentence still counts as an issue-date candidate, which can make the issue date AMBIGUOUS (review).
+- `संचालित` counts as a REVISED_TIMING keyword (M1 lexicon), so a sentence about running a school for classes 1–8 can become a timing instruction (seen on `new_circular2.jpg`; the verdict was still review). Not changed without owner approval.
+- A division ("षष्ठ मण्डल, लखनऊ") is read as its headquarters district; division-level jurisdiction is not modelled.
+- `tests/m3/assets/new_circular2.jpg` (the owner's original placement) is untracked but **not** git-ignored. It was not staged or committed; move or delete it so it cannot be committed by accident.
 - Dates written without separators (`13012024`) are not parsed; spelled-out Hindi numbers (`तेरह`) are not parsed.
 - An addressee other than the three known office titles is not recognised as addressed, so a district in it still counts (at worst `AMBIGUOUS`, review).
 - "Classes I to VIII" in a sans-serif font is read as "Classes | to VIII"; not corrected (evidence is never rewritten).

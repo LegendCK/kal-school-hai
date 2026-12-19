@@ -1,4 +1,4 @@
-import type { ExtractedDocument, ExtractedField, ExtractedInstruction, OcrDocument } from '@ksh/shared';
+import type { ExtractedDocument, ExtractedException, ExtractedField, ExtractedInstruction, OcrDocument } from '@ksh/shared';
 import {
   findAuthorities,
   findDates,
@@ -18,14 +18,18 @@ import {
   AUTHORITY_WORDS,
   DISTRICT_SUFFIX_WORDS,
   DISTRIBUTION_MARKERS,
+  HOLDER_END_WORDS,
   ISSUE_DATE_LABELS,
   NAMED_SCHOOL_HOLDERS,
+  NOT_COVERED_WORDS,
+  OPEN_SCOPE_WORDS,
   PERMISSION_WORDS,
   PUBLICATION_AFTER_WORDS,
   PUBLICATION_WORDS,
   REFERENCE_WORDS,
   SUPERSESSION_WORDS,
   TITLE_WORDS,
+  UNCHANGED_WORDS,
 } from '../normalize/lexicon.js';
 
 interface LineSpan {
@@ -198,6 +202,57 @@ function isNamedSchoolException(text: string): boolean {
   return NAMED_SCHOOL_HOLDERS.some((w) => findPhrase(text, w) >= 0) && PERMISSION_WORDS.some((w) => findPhrase(text, w) >= 0);
 }
 
+const escRe = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** First whole-word occurrence of any of `words` (Devanagari-aware: a word inside another word does not count). */
+function wordAt(text: string, words: readonly string[]): number {
+  const m = new RegExp(`(?<![a-z0-9\\u0900-\\u097F])(?:${words.map(escRe).join('|')})(?![a-z0-9\\u0900-\\u097F])`).exec(text);
+  return m ? m.index : -1;
+}
+
+type ExceptionKind = ExtractedException['kind'];
+
+/** The exception a sentence states, if any. A one-school permission, or a category kept as it was or not covered. */
+function exceptionKind(text: string): ExceptionKind | null {
+  if (isNamedSchoolException(text)) return 'NAMED_SCHOOL_PERMISSION';
+  if (parseSchoolCategories(text).status === 'ABSENT') return null;
+  if (wordAt(text, UNCHANGED_WORDS) >= 0) return 'CATEGORY_UNCHANGED';
+  if (wordAt(text, NOT_COVERED_WORDS) >= 0) return 'NOT_COVERED';
+  return null;
+}
+
+/**
+ * Span of the excepted school's name as printed: from the holder's title to the addressing word or the verb. Called
+ * only for a NAMED_SCHOOL_PERMISSION sentence, which always holds a holder's title.
+ */
+function holderSpan(text: string): Span {
+  const start = Math.min(...NAMED_SCHOOL_HOLDERS.map((w) => findPhrase(text, w)).filter((i) => i >= 0));
+  const rel = wordAt(text.slice(start + 1), HOLDER_END_WORDS);
+  let end = rel < 0 ? text.length : start + 1 + rel;
+  while (end > start && /[\s,;:\-–]/.test(text[end - 1]!)) end--;
+  return { start, end };
+}
+
+/**
+ * When an exception applies. A stated range, or one date "को"/"on" (that day only). Any other set of dates, such as
+ * a cited letter's date beside the permitted day, is AMBIGUOUS: no date is chosen.
+ */
+function exceptionDates(text: string): { from: Parsed<string>; to: Parsed<string> } {
+  const ds = findDates(text);
+  const none: Parsed<string> = { status: 'ABSENT', value: null, candidates: [], start: -1, end: -1 };
+  if (ds.length === 0) return { from: none, to: none };
+  const r = datesInSentence(text);
+  const used = [r.from, r.to].filter((p) => p.status !== 'ABSENT');
+  const d = ds[0]!;
+  if (ds.length === 1 && used.length) return r;
+  if (ds.length === 1 && (/^\s*(को|on)(?![a-z\u0900-\u097F])/.test(text.slice(d.end, d.end + 6)) || /(?<![a-z])on\s*$/.test(text.slice(Math.max(0, d.start - 4), d.start)))) {
+    return { from: d, to: d };
+  }
+  if (ds.length === 2 && used.length === 2) return r;
+  const values = [...new Set(ds.flatMap((x) => (x.value !== null ? [x.value] : x.candidates)))];
+  const amb: Parsed<string> = { status: 'AMBIGUOUS', value: null, candidates: values, start: d.start, end: ds.at(-1)!.end };
+  return { from: amb, to: amb };
+}
+
 export function extractRules(ocr: OcrDocument): RuleExtraction {
   const t = new LaidOutText(ocr);
   const norm = t.norm;
@@ -216,9 +271,41 @@ export function extractRules(ocr: OcrDocument): RuleExtraction {
   // instruction.
   const instructionSents: Span[] = [];
   const instructions: ExtractedInstruction[] = [];
+  // Exceptions (C12): kept wherever they are, the distribution list included, with their exact text and evidence.
+  // A sentence that states an exception is never also an instruction.
+  const exceptions: ExtractedException[] = [];
+  const exceptionSents = new Set<Span>();
   for (const s of sents) {
     const text = norm.slice(s.start, s.end);
-    if (s.start >= distributionStart || isNamedSchoolException(text)) continue;
+    const kind = exceptionKind(text);
+    if (!kind) continue;
+    exceptionSents.add(s);
+    const ls = t.linesFor(s);
+    const h = kind === 'NAMED_SCHOOL_PERMISSION' ? holderSpan(text) : null;
+    const holderText = h ? t.display.slice(s.start + h.start, s.start + h.end).trim() : '';
+    const times = parseTimes(text);
+    const { from, to } = exceptionDates(text);
+    exceptions.push({
+      exceptionId: `x${exceptions.length + 1}`,
+      kind,
+      text: t.display.slice(s.start, s.end).trim(),
+      page: ls[0]?.page ?? null,
+      lineIds: ls.map((l) => l.lineId),
+      inDistributionList: s.start >= distributionStart,
+      holder: h && holderText ? t.field({ status: 'FOUND', value: holderText, candidates: [], start: h.start, end: h.end }, s.start) : emptyField(),
+      openEndedScope: wordAt(text, OPEN_SCOPE_WORDS) >= 0,
+      scope: { classRange: t.field(parseClassRange(text), s.start), schoolCategories: t.field(parseSchoolCategories(text), s.start) },
+      conditions: {
+        effectiveFrom: t.field(from, s.start),
+        effectiveTo: t.field(to, s.start),
+        schoolStart: t.field(times.schoolStart, s.start),
+        schoolEnd: t.field(times.schoolEnd, s.start),
+      },
+    });
+  }
+  for (const s of sents) {
+    const text = norm.slice(s.start, s.end);
+    if (s.start >= distributionStart || exceptionSents.has(s)) continue;
     const cr = parseClassRange(text);
     if (cr.status === 'ABSENT') continue;
     instructionSents.push(s);
@@ -366,6 +453,7 @@ export function extractRules(ocr: OcrDocument): RuleExtraction {
       districtMentioned: t.field(district),
       instructions,
       supersessionReferences,
+      exceptions,
       signals: {
         multipleOrderBlocksSuspected: orderNumberLabels > 1,
         distinctIssueDatesFound: values.length,

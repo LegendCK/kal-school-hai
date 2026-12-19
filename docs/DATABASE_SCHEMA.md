@@ -223,7 +223,7 @@ No GSI. Every access is by key (§7).
 | `query` | `{districtCode, classLevel, schoolCategory, targetDate}` | ✔ | `targetDate` within −30…+30 days of today IST |
 | `uiLanguage` | `en` \| `hi` | ✔ | Result copy language |
 | `document` | object | ✔ | `{sha256, mimeType, sizeBytes, pages, s3Key, ocrKey, ocrProvider, ocrMeanConfidence, ocrCacheHit}` filled by the worker |
-| `extraction` | object \| null | opt | `{method: "BEDROCK_PLUS_RULES" \| "RULES_ONLY", modelId, fields: ExtractedDocument, dropped: [{field, reason}]}` |
+| `extraction` | object \| null | opt | `{method: "BEDROCK_PLUS_RULES" \| "RULES_ONLY", modelId, fields: ExtractedDocument, dropped: [{field, reason}]}`. `fields.exceptions` (C12, from `engine-1.3.0`) is optional: records written earlier lack it and need no migration; `schemaVersion` stays `"1"` |
 | `result` | `VerificationResult` \| null | opt | §5.3 |
 | `engineVersion`, `schemaVersion` | string | ✔ | e.g. `"engine-1.0.0"`, `"1"` |
 | `createdAt`, `updatedAt`, `startedAt`, `completedAt` | ISO UTC | ✔/opt | |

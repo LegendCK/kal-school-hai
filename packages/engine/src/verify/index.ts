@@ -12,6 +12,7 @@ import {
   type EvidenceItem,
   type ExceptionNote,
   type ExtractedDocument,
+  type ExtractedException,
   type ExtractedField,
   type ExtractedInstruction,
   type FieldDiff,
@@ -30,7 +31,8 @@ import { clauseApplicability, evaluateOrder, governingClauseRefs, governingWarni
 
 // 1.1.0 (19 Dec 2026, M3): real-order wording, issuer identification and district provenance rules in the extractor.
 // 1.2.0 (19 Dec 2026, M3): district (jurisdiction) not taken from the distribution list or addressed offices.
-export const ENGINE_VERSION = 'engine-1.2.0';
+// 1.3.0 (19 Dec 2026, M3): exceptions read from the upload (C12) and rule E-1 (unresolved exception => review).
+export const ENGINE_VERSION = 'engine-1.3.0';
 
 export interface EngineConfig {
   /** G-2 thresholds by provider (provisional: tesseract 65, textract 85; calibrated in M3). */
@@ -330,12 +332,25 @@ function decide(input: VerifyInput, cfg: EngineConfig, q: Query, run: Run, order
       run.rule('R-1', 'FAIL', `The saved order does not cover ${q.schoolCategory} schools for this class`);
       run.ev('RULE', { ruleId: 'R-1' }, null, 'rule.R-1');
       return { verdict: 'NOT_APPLICABLE', reasonCodes: ['NOT_APPLICABLE_SCHOOL_CATEGORY'], ...base };
-    case 'GOVERNING':
+    case 'GOVERNING': {
+      // E-1: an exception the upload states may cover the parent's school, class or date. It never turns the match
+      // into another definite verdict; if the order's own words do not settle it, a person has to look.
+      const read = x.exceptions ?? [];
+      const open = read.filter((e) => !exceptionExcludes(e, q, cfg.ocrFieldMin[ocr.provider]));
+      if (open.length) {
+        for (const e of open) {
+          for (const lineId of e.lineIds) run.ev('OCR_LINE', { page: e.page, lineId }, null, 'evidence.ocrLine');
+          run.ev('UPLOAD_FIELD', { field: 'exceptions', exceptionId: e.exceptionId, kind: e.kind }, e.text, 'evidence.upload.exceptions');
+        }
+        return review('E-1', 'REVIEW_EXCEPTION_UNRESOLVED', `The upload states ${open.length} exception(s) that may cover this selection: ${open.map((e) => e.exceptionId).join(', ')}`, base);
+      }
+      run.rule('E-1', read.length ? 'PASS' : 'SKIP', read.length ? `${read.length} exception(s) in the upload do not cover this selection` : 'No exception read from the upload');
       run.rule('R-2', 'PASS', `In force on ${q.targetDate}`);
       run.rule('R-3', 'PASS', 'Not replaced by any recorded relation');
       run.rule('R-5', 'PASS', 'Matches a saved order in force for the selection');
       run.ev('RULE', { ruleId: 'R-5' }, null, 'rule.R-5');
       return { verdict: 'MATCH', reasonCodes: ['MATCH_EXACT'], matchedClauses: out.clauses, ...base };
+    }
     case 'SUPERSEDED':
       return superseded(run, out.shadow, out.governing, out.clauses, base);
     case 'NOT_IN_FORCE':
@@ -344,6 +359,27 @@ function decide(input: VerifyInput, cfg: EngineConfig, q: Query, run: Run, order
       run.ev('RULE', { ruleId: 'R-5' }, null, 'rule.R-5');
       return { verdict: 'UNVERIFIED', reasonCodes: ['UNVERIFIED_ORDER_NOT_IN_FORCE_FOR_DATE'], ...base };
   }
+}
+
+/**
+ * E-1: true only when the exception's own words, read with enough confidence, leave the parent's selection out: its
+ * dates exclude the target date, its classes exclude the class, or (closed wording, a category exception) its
+ * categories exclude the school type. A named school can never be excluded by category: the parent's school is unknown.
+ */
+function exceptionExcludes(e: ExtractedException, q: Query, fieldMin: number | undefined): boolean {
+  const usable = <T>(f: ExtractedField<T>): f is ExtractedField<T> & { value: T } =>
+    f.status === 'FOUND' && f.value !== null && (fieldMin === undefined || f.ocrConfidence === null || f.ocrConfidence >= fieldMin);
+  const { effectiveFrom: from, effectiveTo: to } = e.conditions;
+  if (usable(from) && q.targetDate < from.value) return true;
+  if (usable(to) && q.targetDate > to.value) return true;
+  const cr = e.scope.classRange;
+  if (usable(cr) && (q.classLevel < cr.value.lo || q.classLevel > cr.value.hi)) return true;
+  const cats = e.scope.schoolCategories;
+  if (e.kind !== 'NAMED_SCHOOL_PERMISSION' && !e.openEndedScope && usable(cats) && q.schoolCategory !== 'NOT_SURE') {
+    const list = cats.value as string[];
+    if (!list.includes('ALL') && !list.includes(q.schoolCategory)) return true;
+  }
+  return false;
 }
 
 function superseded(run: Run, shadow: Shadow, governing: Shadow, clauses: Clause[], base: Partial<Outcome>): Outcome {

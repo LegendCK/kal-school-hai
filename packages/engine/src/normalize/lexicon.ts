@@ -38,7 +38,7 @@ export const CATEGORY_WORDS: { words: string[]; category: 'ALL' | 'GOVERNMENT' |
   { category: 'ALL', words: ['all schools', 'all boards', 'सभी विद्यालय', 'समस्त विद्यालय', 'सभी बोर्ड', 'समस्त बोर्ड', 'सभी स्कूल'] },
   { category: 'AIDED', words: ['aided', 'सहायता प्राप्त', 'सहायताप्राप्त'] },
   { category: 'PRIVATE_RECOGNISED', words: ['recognised', 'recognized', 'private', 'मान्यता प्राप्त', 'मान्यताप्राप्त', 'निजी', 'प्राइवेट', 'गैर सरकारी', 'गैर-सरकारी', 'गैरसरकारी', 'non-government', 'non government'] },
-  { category: 'GOVERNMENT', words: ['government', 'govt', 'council', 'परिषदीय', 'बेसिक', 'सरकारी', 'राजकीय'] },
+  { category: 'GOVERNMENT', words: ['government', 'govt', 'council', 'parishadiya', 'परिषदीय', 'बेसिक', 'सरकारी', 'राजकीय'] },
 ];
 
 export const AUTHORITY_WORDS: { words: string[]; authority: 'DM_LUCKNOW' | 'BSA_LUCKNOW' | 'DIOS_LUCKNOW' }[] = [
@@ -120,3 +120,11 @@ export const TITLE_WORDS = ['आदेश', 'कार्यालय आदे�
 /** Permission or exemption for one named school: an exception, not a general instruction. */
 export const NAMED_SCHOOL_HOLDERS = ['प्राचार्य', 'प्रधानाचार्य', 'प्रधानाध्यापक', 'प्रबन्धक', 'प्रबंधक', 'principal', 'headmaster', 'head master', 'manager'];
 export const PERMISSION_WORDS = ['अनुमति', 'छूट', 'permitted', 'permission', 'exempt'];
+/** Where the printed name of an excepted school ends: the addressing word, or the verb that follows it. */
+export const HOLDER_END_WORDS = ['को', 'for', 'is', 'are', 'has been', 'have been', ...PERMISSION_WORDS];
+/** A category of schools that keeps its existing arrangement ("परिषदीय विद्यालयों में अवकाश यथावत रहेगा"). */
+export const UNCHANGED_WORDS = ['यथावत', 'पूर्ववत', 'remain unchanged', 'remains unchanged', 'shall remain as before', 'will remain as before'];
+/** Schools the order does not apply to. */
+export const NOT_COVERED_WORDS = ['लागू नहीं होगा', 'लागू नहीं होंगे', 'लागू नहीं होगी', 'लागू नहीं है', 'shall not apply', 'will not apply', 'does not apply', 'not applicable to'];
+/** Wording that leaves the set of excepted schools open. */
+export const OPEN_SCOPE_WORDS = ['अन्य', 'आदि', 'इत्यादि', 'etc', 'other schools', 'similar schools', 'such schools'];

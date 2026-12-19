@@ -47,6 +47,7 @@ export const REASON_CODES = [
   'REVIEW_UNREADABLE_DOCUMENT',
   'REVIEW_UNSCORED_OCR_DISAGREEMENT',
   'REVIEW_SCHOOL_TYPE_NEEDED',
+  'REVIEW_EXCEPTION_UNRESOLVED',
   'NOT_APPLICABLE_DISTRICT',
   'NOT_APPLICABLE_CLASS',
   'NOT_APPLICABLE_SCHOOL_CATEGORY',
@@ -139,6 +140,8 @@ export const SourceVerificationMethod = z.enum(SOURCE_VERIFICATION_METHODS);
 
 export const EXCEPTION_SUBJECTS = ['WINTER_VACATION', 'TIMING', 'OTHER'] as const;
 export const EXCEPTION_EFFECTS = ['UNCHANGED', 'NOT_COVERED_BY_THIS_CLAUSE'] as const;
+/** Exceptions read from an uploaded order (contract C12): a one-school permission, a category left unchanged, or schools the order does not cover. */
+export const EXTRACTED_EXCEPTION_KINDS = ['NAMED_SCHOOL_PERMISSION', 'CATEGORY_UNCHANGED', 'NOT_COVERED'] as const;
 
 export const RULE_OUTCOMES = ['PASS', 'FAIL', 'SKIP', 'INFO'] as const;
 export const EVIDENCE_KINDS = ['UPLOAD_FIELD', 'OCR_LINE', 'OFFICIAL_ORDER_FIELD', 'OFFICIAL_SOURCE', 'RELATION', 'RULE'] as const;

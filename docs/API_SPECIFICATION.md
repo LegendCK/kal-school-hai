@@ -892,6 +892,7 @@ components:
         - REVIEW_UNREADABLE_DOCUMENT
         - REVIEW_UNSCORED_OCR_DISAGREEMENT
         - REVIEW_SCHOOL_TYPE_NEEDED
+        - REVIEW_EXCEPTION_UNRESOLVED
         - NOT_APPLICABLE_DISTRICT
         - NOT_APPLICABLE_CLASS
         - NOT_APPLICABLE_SCHOOL_CATEGORY
@@ -1021,12 +1022,40 @@ components:
               rawText: { type: string }
               referencedDate: { type: [string, 'null'] }
               referencedNumber: { type: [string, 'null'] }
+        exceptions:
+          type: array
+          description: Exceptions stated in the uploaded order (C12, additive). Absent in extractions made before engine-1.3.0; empty when none was found.
+          items: { $ref: '#/components/schemas/ExtractedException' }
         signals:
           type: object
           properties:
             multipleOrderBlocksSuspected: { type: boolean }
             distinctIssueDatesFound: { type: integer }
             languageDetected: { type: string, enum: [hi, en, mixed] }
+    ExtractedException:
+      type: object
+      required: [exceptionId, kind, text, page, lineIds, inDistributionList, holder, openEndedScope, scope, conditions]
+      properties:
+        exceptionId: { type: string, pattern: '^x[0-9]+$', examples: [x1] }
+        kind: { type: string, enum: [NAMED_SCHOOL_PERMISSION, CATEGORY_UNCHANGED, NOT_COVERED] }
+        text: { type: string, description: Display text of the whole sentence as read. }
+        page: { type: [integer, 'null'] }
+        lineIds: { type: array, items: { type: string } }
+        inDistributionList: { type: boolean }
+        holder: { $ref: '#/components/schemas/ExtractedField' }
+        openEndedScope: { type: boolean, description: 'The wording leaves the set of schools open ("अन्य", "आदि", "etc.").' }
+        scope:
+          type: object
+          properties:
+            classRange: { $ref: '#/components/schemas/ExtractedField' }
+            schoolCategories: { $ref: '#/components/schemas/ExtractedField' }
+        conditions:
+          type: object
+          properties:
+            effectiveFrom: { $ref: '#/components/schemas/ExtractedField' }
+            effectiveTo: { $ref: '#/components/schemas/ExtractedField' }
+            schoolStart: { $ref: '#/components/schemas/ExtractedField' }
+            schoolEnd: { $ref: '#/components/schemas/ExtractedField' }
     Extraction:
       type: object
       required: [method, fields]

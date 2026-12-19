@@ -9,6 +9,7 @@ import {
   EVIDENCE_KINDS,
   EXCEPTION_EFFECTS,
   EXCEPTION_SUBJECTS,
+  EXTRACTED_EXCEPTION_KINDS,
   EvidenceTier,
   FieldStatus,
   InstructionType,
@@ -314,6 +315,33 @@ export const ExtractedInstruction = z.object({
 });
 export type ExtractedInstruction = z.infer<typeof ExtractedInstruction>;
 
+/**
+ * An exception stated in the uploaded order (contract C12, additive). Kept with its exact text and line evidence;
+ * never an instruction. The engine uses it only to decide whether the parent's selection may be excepted (E-1).
+ */
+export const ExtractedException = z.object({
+  exceptionId: z.string().regex(/^x\d+$/),
+  kind: z.enum(EXTRACTED_EXCEPTION_KINDS),
+  /** Display text of the whole sentence, as read. */
+  text: z.string().min(1),
+  page: z.number().int().nullable(),
+  lineIds: z.array(z.string()),
+  /** Found in the distribution (copy) list. */
+  inDistributionList: z.boolean(),
+  /** The named school or office as printed ("प्रधानाचार्य, … स्कूल"); never matched against a school list. */
+  holder: extractedField(z.string()),
+  /** The wording leaves the set of schools open ("अन्य", "आदि", "etc."), so the category cannot settle it. */
+  openEndedScope: z.boolean(),
+  scope: z.object({ classRange: extractedField(ClassRange), schoolCategories: extractedField(SchoolCategoryList) }),
+  conditions: z.object({
+    effectiveFrom: extractedField(DateOnly),
+    effectiveTo: extractedField(DateOnly),
+    schoolStart: extractedField(TimeConstraint),
+    schoolEnd: extractedField(TimeConstraint),
+  }),
+});
+export type ExtractedException = z.infer<typeof ExtractedException>;
+
 export const ExtractedDocument = z.object({
   issuerAuthority: extractedField(AuthorityId),
   orderNumber: extractedField(z.string()),
@@ -323,6 +351,8 @@ export const ExtractedDocument = z.object({
   supersessionReferences: z.array(
     z.object({ rawText: z.string(), referencedDate: DateOnly.nullable().optional(), referencedNumber: z.string().nullable().optional() }),
   ),
+  /** Absent in extractions made before C12; [] when none was found. */
+  exceptions: z.array(ExtractedException).optional(),
   signals: z.object({
     multipleOrderBlocksSuspected: z.boolean(),
     distinctIssueDatesFound: z.number().int().min(0),

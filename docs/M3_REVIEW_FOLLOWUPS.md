@@ -1,6 +1,6 @@
 # M3 review follow-ups: sample identity, human review, exceptions, district, calibration
 
-> Status: written 19 Dec 2026 after the owner's M3 review. Section 1 records findings. Section 4 describes a fix that is implemented (tests first). Sections 2, 3 and 5 are **proposals pending owner approval**: nothing in them is implemented, and no contract has changed.
+> Status: written 19 Dec 2026 after the owner's M3 review; updated the same day after the owner's decisions. Section 1 records findings (the Fixture B question is resolved). Sections 3 and 4 are **implemented** (tests first; `engine-1.2.0` district, `engine-1.3.0` exceptions; the contract change is additive). Sections 2 and 5 remain **proposals**: nothing in them is implemented.
 
 ## 1. Real samples and corpus fixtures: identity
 
@@ -31,7 +31,7 @@ What was and was not compared:
 - The real-sample test ran every image through `verify()` with the test index (Fixtures A and B). For `circular2.jpg` that was a lookup against the whole index, not a deliberate comparison. As of this review it runs against an **empty index**, so it is never matched with Fixture B or any other saved order.
 - No fixture fact was changed.
 
-**Open provenance question (Fixture B, not caused by M3):** the recorded listing URL slug is `dm-order-regarding-school-time`, but the fixture's issuer is the BSA. A portal often files a letter under a generic or DM-titled listing, so this may be harmless. It cannot be settled here: the original PDF is not held locally and `sourceDocumentChecked` is `false`. **Owner action:** open the recorded `fileUrl` and confirm the letterhead. The fixture stays unchanged until then.
+**Fixture B provenance question: resolved by the owner (19 Dec 2026).** The recorded listing URL slug is `dm-order-regarding-school-time`, but the fixture's issuer is the BSA. The owner inspected the original Fixture B PDF: its letterhead and signature confirm the issuer is the Basic Education Officer, Lucknow. Fixture B stays unchanged. A portal URL slug is never issuer evidence: the issuer comes from the order's letterhead and signature (official side: the curated `issuer`; upload side: the extractor, 5.3). The repository still holds no copy of the PDF, and `sourceDocumentChecked` stays as recorded; changing it is a curation step for the owner.
 
 **If `circular2.jpg` is to become a corpus order:** the owner records its official listing and file URL, the hash of the original file, and the printed facts from the original, through the normal curation path. A reading of the JPEG by OCR is never a source for corpus facts.
 
@@ -56,6 +56,11 @@ Proposed design for a later milestone:
 5. **Disclosure.** The result names every user-entered value used, in the response and on screen ("You entered the date 17.12.2026; we could not read it from your image"). It never says the notice was confirmed genuine on the strength of an entry.
 6. **Audit.** User entries are stored in the verification record with `origin: USER_ENTERED` and are covered by the existing retention rules.
 
+**Kept as a requirement (owner, 19 Dec 2026):** the three origins stay distinct in every later design. Nothing implemented so far merges them:
+- extracted fields, including the new `exceptions`, are all `OCR_EXTRACTED` (`parsedBy: RULES`, with quote and `lineIds`);
+- official facts come only from the curated index (`SOURCE_VERIFIED`);
+- there is no user-entry path yet, so no value is `USER_ENTERED`.
+
 Contract impact, if approved:
 - a new optional request body for re-verification with user entries;
 - an `origin` property on extracted fields (additive, default `OCR_EXTRACTED`);
@@ -63,58 +68,76 @@ Contract impact, if approved:
 
 Whether to add codes or reuse existing ones is the owner's call. The engine's verdict set stays unchanged.
 
-## 3. Optional structured `exceptions` in `ExtractedDocument` (proposal, contract C12)
+## 3. Structured `exceptions` in `ExtractedDocument` (contract C12; implemented, `engine-1.3.0`)
 
-**Today:** the extractor recognises a one-school permission or exemption (and any sentence in the distribution list) and keeps it out of `instructions`. `ExtractedDocument` has no field for it, so **the recognised exception is not returned**. That is a silent discard. This proposal fixes it.
+**Before:** the extractor recognised a one-school permission (and any sentence in the distribution list) and kept it out of `instructions`, but `ExtractedDocument` had no field for it, so the recognised exception was silently discarded. **Now** it is returned and used.
 
 ### Shape (additive and optional)
 
 ```ts
-ExtractedDocument.exceptions?: ExtractedException[]   // absent = not extracted (older records); [] = none found
+ExtractedDocument.exceptions?: ExtractedException[]   // absent = extraction made before engine-1.3.0; [] = none found
 
 ExtractedException = {
   exceptionId: string,                       // "x1", "x2", … in document order
   kind: 'NAMED_SCHOOL_PERMISSION'            // "प्राचार्य, X स्कूल को … अनुमति दी जाती है"
       | 'CATEGORY_UNCHANGED'                 // "परिषदीय विद्यालयों में … अवकाश यथावत रहेगा"
-      | 'NOT_COVERED'                        // "जिन विद्यालयों में … घोषित नहीं है"
-      | 'OTHER',
-  text: string,                              // display text of the whole sentence, unmodified
+      | 'NOT_COVERED',                       // "यह आदेश सहायता प्राप्त विद्यालयों पर लागू नहीं होगा"
+  text: string,                              // display text of the whole sentence, as read
   page: number | null,
   lineIds: string[],                         // every OCR line the sentence came from
   inDistributionList: boolean,               // found after the copy-list marker
-  holder: ExtractedField<string>,            // "प्राचार्य, लखनऊ पब्लिक स्कूल" as printed; never normalised to an id
-  scope: {
-    classRange: ExtractedField<ClassRange>,
-    schoolCategories: ExtractedField<SchoolCategoryList>,
-  },
+  holder: ExtractedField<string>,            // the entity, as printed; never normalised to an id
+  openEndedScope: boolean,                   // "अन्य", "आदि", "etc.": the set of schools is not closed
+  scope: { classRange: ExtractedField<ClassRange>, schoolCategories: ExtractedField<SchoolCategoryList> },
   conditions: {
-    effectiveFrom: ExtractedField<DateOnly>,
-    effectiveTo: ExtractedField<DateOnly>,
-    schoolStart: ExtractedField<TimeConstraint>,
-    schoolEnd: ExtractedField<TimeConstraint>,
+    effectiveFrom: ExtractedField<DateOnly>, effectiveTo: ExtractedField<DateOnly>,
+    schoolStart: ExtractedField<TimeConstraint>, schoolEnd: ExtractedField<TimeConstraint>,
   },
-  relatesToInstruction: number | null,       // index into instructions when the sentence names one, else null
 }
 ```
 
-Every sub-field uses the existing `ExtractedField<T>` (status, value, candidates, quote, page, lineIds, confidence). Evidence rules are therefore the same as for instructions.
+Changes from the proposal:
+- `OTHER` is not a kind: nothing emits it, and an enum value can be added later (additively) when something does;
+- `relatesToInstruction` is dropped: it cannot be derived reliably, and E-1 does not need it;
+- `openEndedScope` is added, because open wording must block resolution by category.
 
-### Rules
+### Semantics (owner decision, 19 Dec 2026)
 
-- Exceptions **never change the verdict** in the first version: the engine ignores them, and the result lists them as notes beside the official order's own `ClauseException`s. Mapping them to verdict logic is a separate, later decision.
-- A sentence is either an instruction or an exception, never both. Anything the extractor recognises as an exception must appear in `exceptions`: nothing recognised is dropped.
-- The quote is never rewritten. A holder name is shown as printed and is not matched against any school list.
+- **Never discarded.** Exceptions are extracted wherever they are, the distribution list included. They are in the shared zod schema, so G-4's re-parse keeps them. Grounding clones the rules output, so they pass through it unchanged.
+- **A sentence is either an instruction or an exception**, never both. "शेष निर्देश यथावत रहेंगे" (no category) is neither.
+- **The base document-match verdict is not changed by extraction alone.** Rule E-1 is consulted only when the outcome would be `MATCH`. `CONFLICT`, `SUPERSEDED`, `UNVERIFIED` and `NOT_APPLICABLE` are unaffected: the upload either differs from the saved order, or the saved order does not govern the selection anyway.
+- **A material exception influences applicability.** An exception is *resolved* only when its own words exclude the parent's selection. Each word used must be read `FOUND`, with OCR confidence at or above the G-3 minimum. It excludes the selection when:
+  - its dates exclude the target date;
+  - its class range excludes the class;
+  - for a category exception with closed wording and a known school type: its categories exclude the type.
+- **A named school is never resolved by category**, because the parent's school is unknown.
+- **If unresolved, review.** Any unresolved exception gives `REVIEW_REQUIRED` with the new reason code `REVIEW_EXCEPTION_UNRESOLVED`. The exception's OCR lines and text are evidence, and `matchedOrderId` is kept, so the parent sees which order matched and what may except them.
+- **OCR never makes a definite applicability call.** An exception never produces `NOT_APPLICABLE` (or any other definite verdict) on the strength of OCR: the most it can do is ask for review.
+- **Official side unchanged.** Curated `ClauseException`s remain informational notes (R-7). E-1 does not match upload exceptions to curated ones.
+
+Representative cases (tests):
+- `tests/m3/exceptions-engine.test.ts`, end to end:
+  - a named-school permission covering the parent's date and class → review;
+  - the same with no date or class → review;
+  - on another date, or for other classes → MATCH unchanged;
+  - a category word in the named school's sentence → still review;
+  - a date read below the confidence minimum → review;
+  - government schools unchanged: government parent → review; aided parent → MATCH;
+  - open-ended wording → review;
+  - a differing time stays CONFLICT.
+- `packages/engine/src/extract-rules/exceptions.test.ts`: extraction evidence, the English forms, Fixture B's wording, dates, negatives, and the zod round trip with and without the field.
 
 ### Compatibility
 
 | Layer | Effect |
 |---|---|
-| zod `ExtractedDocument` (shared) | Add `exceptions: z.array(ExtractedException).optional()`. **Required:** `z.object` strips unknown keys and `verify()` re-parses the extraction at gate G-4, so the field has to be in the shared schema or it is silently dropped |
-| OpenAPI `ExtractedDocument` | Add an optional property. The schema has no `additionalProperties: false`, so existing clients that ignore unknown properties are unaffected. API_SPECIFICATION is regenerated |
-| DATABASE_SCHEMA `verifications.extraction` | Embedded JSON gains an optional key. No migration: old records simply lack it. `schemaVersion` stays `"1"` (additive) |
-| Grounding (`engine/ground`) | Rules-only today. If the LLM locator is ever enabled, exception quotes must pass the same quote-in-OCR check as other fields |
-| `engineVersion` | Minor bump when implemented (rule change), per BACKEND 6.1 |
-| Contract tests | K-01-style enum checks for `kind`; a round-trip test that a parsed extraction keeps `exceptions` |
+| zod `ExtractedDocument` (shared) | `exceptions: z.array(ExtractedException).optional()`. Older extractions without it still parse, and the field stays absent |
+| OpenAPI | New `ExtractedException` schema; optional `ExtractedDocument.exceptions`; new `ReasonCode` value `REVIEW_EXCEPTION_UNRESOLVED`. API_SPECIFICATION regenerated |
+| Clients | Additive. A client that ignores unknown properties is unaffected by the field. A client that switches exhaustively on `reasonCodes` must handle the new code; every `REVIEW_*` code already means `REVIEW_REQUIRED`, and the verdict set is unchanged |
+| DATABASE_SCHEMA `verifications.extraction` | Optional embedded key. No migration; `schemaVersion` stays `"1"` |
+| Stored results | A result made before `engine-1.3.0` was computed without E-1. `engineVersion` on every result says which rules produced it |
+| Fixtures and golden tests | No fixture changed. `parishadiya` was added to the government category words, so Fixture B's English text yields a `CATEGORY_UNCHANGED` exception for government schools. Fixture B's golden verdicts are unchanged: an aided query resolves the exception by category, and a government query was already `NOT_APPLICABLE_SCHOOL_CATEGORY` |
+| Contract tests | K-01 covers `ExtractedException.kind`; K-02 covers the new reason code in BACKEND 6.9 |
 
 ## 4. District provenance (implemented, tests first)
 

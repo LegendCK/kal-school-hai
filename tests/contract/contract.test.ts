@@ -38,6 +38,7 @@ describe('K-01 OpenAPI enums equal the zod enums', () => {
     ['SourcePublic.kind', sch.SourcePublic.properties.kind.enum, S.SOURCE_KINDS],
     ['exception.subject', sch.Clause.properties.exceptions.items.properties.subject.enum, S.EXCEPTION_SUBJECTS],
     ['exception.effect', sch.Clause.properties.exceptions.items.properties.effect.enum, S.EXCEPTION_EFFECTS],
+    ['ExtractedException.kind', sch.ExtractedException.properties.kind.enum, S.EXTRACTED_EXCEPTION_KINDS],
   ];
   for (const [name, openapi, zod] of pairs) {
     it(name, () => expect(sorted(openapi)).toEqual(sorted(zod)));
