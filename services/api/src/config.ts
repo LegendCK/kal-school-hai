@@ -15,7 +15,10 @@ const num = (d: number) => z.coerce.number().default(d);
 export const Env = z
   .object({
     STAGE: z.enum(['dev', 'prod']).default('dev'),
-    ADAPTERS: z.enum(['aws', 'memory']).default('aws'),
+    // Fail closed: local processes default to in-memory adapters. The deployed template sets ADAPTERS=aws explicitly.
+    ADAPTERS: z.enum(['aws', 'memory']).default('memory'),
+    // Deliberate, user-controlled opt-in for live AWS adapters outside Lambda. Only the exact value '1' counts.
+    KSH_ALLOW_LIVE_AWS: z.string().optional(),
     AWS_REGION: z.string().optional(),
     AWS_EXECUTION_ENV: z.string().optional(),
     TABLE_ORDERS: z.string().optional(),
@@ -53,6 +56,13 @@ export const Env = z
     }
     if (e.ADAPTERS === 'memory' && e.AWS_EXECUTION_ENV) {
       ctx.addIssue({ code: 'custom', path: ['ADAPTERS'], message: 'In-memory adapters are refused inside AWS Lambda' });
+    }
+    if (e.ADAPTERS === 'aws' && !e.AWS_EXECUTION_ENV && e.KSH_ALLOW_LIVE_AWS !== '1') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ADAPTERS'],
+        message: 'ADAPTERS=aws outside AWS Lambda would reach the live AWS account; refused unless the user deliberately sets KSH_ALLOW_LIVE_AWS=1',
+      });
     }
   });
 export type Config = z.infer<typeof Env>;

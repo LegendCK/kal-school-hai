@@ -1,0 +1,25 @@
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import type { Config } from '../../config.js';
+
+/**
+ * The only place that constructs live AWS SDK clients (checked by tests/safety/no-live-aws.test.ts).
+ * Fails closed: a client is built only for ADAPTERS=aws, and outside Lambda only with the user's deliberate
+ * KSH_ALLOW_LIVE_AWS=1. loadConfig enforces the same rule; this check also covers a hand-built Config.
+ */
+export class LiveAwsRefused extends Error {}
+
+type Guarded = Pick<Config, 'ADAPTERS' | 'AWS_EXECUTION_ENV' | 'KSH_ALLOW_LIVE_AWS'>;
+
+export function assertLiveAwsAllowed(cfg: Guarded): void {
+  if (cfg.ADAPTERS !== 'aws') throw new LiveAwsRefused(`AWS clients are not built when ADAPTERS=${cfg.ADAPTERS}`);
+  if (!cfg.AWS_EXECUTION_ENV && cfg.KSH_ALLOW_LIVE_AWS !== '1') {
+    throw new LiveAwsRefused('Live AWS clients outside AWS Lambda need the user-controlled opt-in KSH_ALLOW_LIVE_AWS=1');
+  }
+}
+
+/** DynamoDB document client for the repositories in ./dynamo.ts. The region comes from the SDK environment. */
+export function createDocumentClient(cfg: Guarded): DynamoDBDocumentClient {
+  assertLiveAwsAllowed(cfg);
+  return DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true, convertClassInstanceToMap: true } });
+}
