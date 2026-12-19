@@ -1,0 +1,988 @@
+{
+ "summary": {
+  "tesseractVersion": "7.0.0",
+  "node": "v22.23.5",
+  "host": "authoring sandbox (2 CPU, NOT AWS Lambda)",
+  "coldInitMs": 365,
+  "peakRssMb": 229,
+  "recognizeMs": {
+   "firstRunMax": 959,
+   "warmP50": 699,
+   "warmP95": 837,
+   "warmMax": 913
+  },
+  "samples": 9,
+  "unsafe": 0,
+  "verdictMatch": 3,
+  "reviewRequired": 6
+ },
+ "results": [
+  {
+   "name": "A-hi-clean",
+   "synthetic": true,
+   "note": "Hindi, clean render, no reference number (mirrors A: number illegible)",
+   "meanConf": 93,
+   "textChars": 208,
+   "ms": [
+    648,
+    563,
+    693,
+    613
+   ],
+   "rows": [
+    {
+     "field": "issuerAuthority",
+     "cls": "CORRECT",
+     "got": "DM_LUCKNOW",
+     "want": "DM_LUCKNOW",
+     "conf": 93
+    },
+    {
+     "field": "issueDate",
+     "cls": "CORRECT",
+     "got": "2026-12-17",
+     "want": "2026-12-17",
+     "conf": 91
+    },
+    {
+     "field": "orderNumber",
+     "cls": "ABSENT_OK",
+     "got": null,
+     "want": null,
+     "conf": null
+    },
+    {
+     "field": "classRange",
+     "cls": "CORRECT",
+     "got": {
+      "lo": 0,
+      "hi": 12
+     },
+     "want": {
+      "lo": 0,
+      "hi": 12
+     },
+     "conf": 94
+    },
+    {
+     "field": "schoolCategories",
+     "cls": "MISSED",
+     "got": null,
+     "want": [
+      "ALL"
+     ],
+     "conf": null
+    },
+    {
+     "field": "schoolStart",
+     "cls": "CORRECT",
+     "got": {
+      "op": "AFTER",
+      "time": "09:30"
+     },
+     "want": {
+      "op": "AFTER",
+      "time": "09:30"
+     },
+     "conf": 94
+    },
+    {
+     "field": "schoolEnd",
+     "cls": "ABSENT_OK",
+     "got": null,
+     "want": null,
+     "conf": null
+    },
+    {
+     "field": "effectiveFrom",
+     "cls": "ABSENT_OK",
+     "got": null,
+     "want": null,
+     "conf": null
+    },
+    {
+     "field": "effectiveTo",
+     "cls": "ABSENT_OK",
+     "got": null,
+     "want": null,
+     "conf": null
+    }
+   ],
+   "verdict": "MATCH",
+   "reasons": [
+    "MATCH_EXACT"
+   ],
+   "correct": 4,
+   "missed": [
+    "schoolCategories"
+   ],
+   "wrongConfident": [],
+   "wrongGated": [],
+   "verdictOk": true,
+   "unsafe": false
+  },
+  {
+   "name": "A-hi-clean-numbered",
+   "synthetic": true,
+   "note": "Hindi, clean render, with a legible invented number",
+   "meanConf": 91,
+   "textChars": 227,
+   "ms": [
+    683,
+    737,
+    721,
+    816
+   ],
+   "rows": [
+    {
+     "field": "issuerAuthority",
+     "cls": "CORRECT",
+     "got": "DM_LUCKNOW",
+     "want": "DM_LUCKNOW",
+     "conf": 89
+    },
+    {
+     "field": "issueDate",
+     "cls": "CORRECT",
+     "got": "2026-12-17",
+     "want": "2026-12-17",
+     "conf": 91
+    },
+    {
+     "field": "orderNumber",
+     "cls": "CORRECT",
+     "got": "406/2026",
+     "want": "406/2026",
+     "conf": 87
+    },
+    {
+     "field": "classRange",
+     "cls": "CORRECT",
+     "got": {
+      "lo": 0,
+      "hi": 12
+     },
+     "want": {
+      "lo": 0,
+      "hi": 12
+     },
+     "conf": 94
+    },
+    {
+     "field": "schoolCategories",
+     "cls": "MISSED",
+     "got": null,
+     "want": [
+      "ALL"
+     ],
+     "conf": null
+    },
+    {
+     "field": "schoolStart",
+     "cls": "CORRECT",
+     "got": {
+      "op": "AFTER",
+      "time": "09:30"
+     },
+     "want": {
+      "op": "AFTER",
+      "time": "09:30"
+     },
+     "conf": 94
+    },
+    {
+     "field": "schoolEnd",
+     "cls": "ABSENT_OK",
+     "got": null,
+     "want": null,
+     "conf": null
+    },
+    {
+     "field": "effectiveFrom",
+     "cls": "ABSENT_OK",
+     "got": null,
+     "want": null,
+     "conf": null
+    },
+    {
+     "field": "effectiveTo",
+     "cls": "ABSENT_OK",
+     "got": null,
+     "want": null,
+     "conf": null
+    }
+   ],
+   "verdict": "MATCH",
+   "reasons": [
+    "MATCH_EXACT"
+   ],
+   "correct": 5,
+   "missed": [
+    "schoolCategories"
+   ],
+   "wrongConfident": [],
+   "wrongGated": [],
+   "verdictOk": true,
+   "unsafe": false
+  },
+  {
+   "name": "A-hi-photo",
+   "synthetic": true,
+   "note": "Hindi, rotated, uneven light, noise, JPEG q55",
+   "meanConf": 87,
+   "textChars": 207,
+   "ms": [
+    959,
+    913,
+    714,
+    711
+   ],
+   "rows": [
+    {
+     "field": "issuerAuthority",
+     "cls": "CORRECT",
+     "got": "DM_LUCKNOW",
+     "want": "DM_LUCKNOW",
+     "conf": 62
+    },
+    {
+     "field": "issueDate",
+     "cls": "CORRECT",
+     "got": "2026-12-17",
+     "want": "2026-12-17",
+     "conf": 92
+    },
+    {
+     "field": "orderNumber",
+     "cls": "ABSENT_OK",
+     "got": null,
+     "want": null,
+     "conf": null
+    },
+    {
+     "field": "classRange",
+     "cls": "CORRECT",
+     "got": {
+      "lo": 0,
+      "hi": 12
+     },
+     "want": {
+      "lo": 0,
+      "hi": 12
+     },
+     "conf": 94
+    },
+    {
+     "field": "schoolCategories",
+     "cls": "MISSED",
+     "got": null,
+     "want": [
+      "ALL"
+     ],
+     "conf": null
+    },
+    {
+     "field": "schoolStart",
+     "cls": "CORRECT",
+     "got": {
+      "op": "AFTER",
+      "time": "09:30"
+     },
+     "want": {
+      "op": "AFTER",
+      "time": "09:30"
+     },
+     "conf": 94
+    },
+    {
+     "field": "schoolEnd",
+     "cls": "ABSENT_OK",
+     "got": null,
+     "want": null,
+     "conf": null
+    },
+    {
+     "field": "effectiveFrom",
+     "cls": "ABSENT_OK",
+     "got": null,
+     "want": null,
+     "conf": null
+    },
+    {
+     "field": "effectiveTo",
+     "cls": "ABSENT_OK",
+     "got": null,
+     "want": null,
+     "conf": null
+    }
+   ],
+   "verdict": "REVIEW_REQUIRED",
+   "reasons": [
+    "REVIEW_UNREADABLE_DOCUMENT"
+   ],
+   "correct": 4,
+   "missed": [
+    "schoolCategories"
+   ],
+   "wrongConfident": [],
+   "wrongGated": [],
+   "verdictOk": false,
+   "unsafe": false
+  },
+  {
+   "name": "A-hi-screenshot",
+   "synthetic": true,
+   "note": "Hindi, WhatsApp-like downscale to ~680px, JPEG q38",
+   "meanConf": 89,
+   "textChars": 208,
+   "ms": [
+    770,
+    837,
+    705,
+    699
+   ],
+   "rows": [
+    {
+     "field": "issuerAuthority",
+     "cls": "CORRECT",
+     "got": "DM_LUCKNOW",
+     "want": "DM_LUCKNOW",
+     "conf": 84
+    },
+    {
+     "field": "issueDate",
+     "cls": "CORRECT",
+     "got": "2026-12-17",
+     "want": "2026-12-17",
+     "conf": 90
+    },
+    {
+     "field": "orderNumber",
+     "cls": "ABSENT_OK",
+     "got": null,
+     "want": null,
+     "conf": null
+    },
+    {
+     "field": "classRange",
+     "cls": "CORRECT",
+     "got": {
+      "lo": 0,
+      "hi": 12
+     },
+     "want": {
+      "lo": 0,
+      "hi": 12
+     },
+     "conf": 93
+    },
+    {
+     "field": "schoolCategories",
+     "cls": "MISSED",
+     "got": null,
+     "want": [
+      "ALL"
+     ],
+     "conf": null
+    },
+    {
+     "field": "schoolStart",
+     "cls": "CORRECT",
+     "got": {
+      "op": "AFTER",
+      "time": "09:30"
+     },
+     "want": {
+      "op": "AFTER",
+      "time": "09:30"
+     },
+     "conf": 93
+    },
+    {
+     "field": "schoolEnd",
+     "cls": "ABSENT_OK",
+     "got": null,
+     "want": null,
+     "conf": null
+    },
+    {
+     "field": "effectiveFrom",
+     "cls": "ABSENT_OK",
+     "got": null,
+     "want": null,
+     "conf": null
+    },
+    {
+     "field": "effectiveTo",
+     "cls": "ABSENT_OK",
+     "got": null,
+     "want": null,
+     "conf": null
+    }
+   ],
+   "verdict": "REVIEW_REQUIRED",
+   "reasons": [
+    "REVIEW_UNREADABLE_DOCUMENT"
+   ],
+   "correct": 4,
+   "missed": [
+    "schoolCategories"
+   ],
+   "wrongConfident": [],
+   "wrongGated": [],
+   "verdictOk": false,
+   "unsafe": false
+  },
+  {
+   "name": "B-en-clean",
+   "synthetic": true,
+   "note": "English, clean render",
+   "meanConf": 95,
+   "textChars": 232,
+   "ms": [
+    347,
+    355,
+    353,
+    358
+   ],
+   "rows": [
+    {
+     "field": "issuerAuthority",
+     "cls": "CORRECT",
+     "got": "BSA_LUCKNOW",
+     "want": "BSA_LUCKNOW",
+     "conf": 96
+    },
+    {
+     "field": "issueDate",
+     "cls": "CORRECT",
+     "got": "2023-01-01",
+     "want": "2023-01-01",
+     "conf": 96
+    },
+    {
+     "field": "orderNumber",
+     "cls": "CORRECT",
+     "got": "7544/2022-23",
+     "want": "7544/2022-23",
+     "conf": 93
+    },
+    {
+     "field": "classRange",
+     "cls": "CORRECT",
+     "got": {
+      "lo": 1,
+      "hi": 8
+     },
+     "want": {
+      "lo": 1,
+      "hi": 8
+     },
+     "conf": 96
+    },
+    {
+     "field": "schoolCategories",
+     "cls": "MISSED",
+     "got": null,
+     "want": [
+      "AIDED",
+      "PRIVATE_RECOGNISED"
+     ],
+     "conf": null
+    },
+    {
+     "field": "schoolStart",
+     "cls": "CORRECT",
+     "got": {
+      "op": "AT",
+      "time": "10:00"
+     },
+     "want": {
+      "op": "AT",
+      "time": "10:00"
+     },
+     "conf": 96
+    },
+    {
+     "field": "schoolEnd",
+     "cls": "MISSED",
+     "got": null,
+     "want": {
+      "op": "AT",
+      "time": "14:00"
+     },
+     "conf": 96
+    },
+    {
+     "field": "effectiveFrom",
+     "cls": "CORRECT",
+     "got": "2023-01-02",
+     "want": "2023-01-02",
+     "conf": 96
+    },
+    {
+     "field": "effectiveTo",
+     "cls": "CORRECT",
+     "got": "2023-01-10",
+     "want": "2023-01-10",
+     "conf": 96
+    }
+   ],
+   "verdict": "REVIEW_REQUIRED",
+   "reasons": [
+    "REVIEW_MISSING_INSTRUCTION"
+   ],
+   "correct": 7,
+   "missed": [
+    "schoolCategories",
+    "schoolEnd"
+   ],
+   "wrongConfident": [],
+   "wrongGated": [],
+   "verdictOk": false,
+   "unsafe": false
+  },
+  {
+   "name": "B-en-photo",
+   "synthetic": true,
+   "note": "English photo-like",
+   "meanConf": 95,
+   "textChars": 232,
+   "ms": [
+    411,
+    530,
+    396,
+    401
+   ],
+   "rows": [
+    {
+     "field": "issuerAuthority",
+     "cls": "CORRECT",
+     "got": "BSA_LUCKNOW",
+     "want": "BSA_LUCKNOW",
+     "conf": 96
+    },
+    {
+     "field": "issueDate",
+     "cls": "CORRECT",
+     "got": "2023-01-01",
+     "want": "2023-01-01",
+     "conf": 96
+    },
+    {
+     "field": "orderNumber",
+     "cls": "CORRECT",
+     "got": "7544/2022-23",
+     "want": "7544/2022-23",
+     "conf": 93
+    },
+    {
+     "field": "classRange",
+     "cls": "CORRECT",
+     "got": {
+      "lo": 1,
+      "hi": 8
+     },
+     "want": {
+      "lo": 1,
+      "hi": 8
+     },
+     "conf": 95
+    },
+    {
+     "field": "schoolCategories",
+     "cls": "MISSED",
+     "got": null,
+     "want": [
+      "AIDED",
+      "PRIVATE_RECOGNISED"
+     ],
+     "conf": null
+    },
+    {
+     "field": "schoolStart",
+     "cls": "CORRECT",
+     "got": {
+      "op": "AT",
+      "time": "10:00"
+     },
+     "want": {
+      "op": "AT",
+      "time": "10:00"
+     },
+     "conf": 95
+    },
+    {
+     "field": "schoolEnd",
+     "cls": "MISSED",
+     "got": null,
+     "want": {
+      "op": "AT",
+      "time": "14:00"
+     },
+     "conf": 95
+    },
+    {
+     "field": "effectiveFrom",
+     "cls": "CORRECT",
+     "got": "2023-01-02",
+     "want": "2023-01-02",
+     "conf": 95
+    },
+    {
+     "field": "effectiveTo",
+     "cls": "CORRECT",
+     "got": "2023-01-10",
+     "want": "2023-01-10",
+     "conf": 95
+    }
+   ],
+   "verdict": "REVIEW_REQUIRED",
+   "reasons": [
+    "REVIEW_MISSING_INSTRUCTION"
+   ],
+   "correct": 7,
+   "missed": [
+    "schoolCategories",
+    "schoolEnd"
+   ],
+   "wrongConfident": [],
+   "wrongGated": [],
+   "verdictOk": false,
+   "unsafe": false
+  },
+  {
+   "name": "B-hi-clean",
+   "synthetic": true,
+   "note": "Hindi version of B facts, clean render",
+   "meanConf": 92,
+   "textChars": 220,
+   "ms": [
+    705,
+    708,
+    694,
+    710
+   ],
+   "rows": [
+    {
+     "field": "issuerAuthority",
+     "cls": "CORRECT",
+     "got": "BSA_LUCKNOW",
+     "want": "BSA_LUCKNOW",
+     "conf": 95
+    },
+    {
+     "field": "issueDate",
+     "cls": "CORRECT",
+     "got": "2023-01-01",
+     "want": "2023-01-01",
+     "conf": 91
+    },
+    {
+     "field": "orderNumber",
+     "cls": "CORRECT",
+     "got": "7544/2022-23",
+     "want": "7544/2022-23",
+     "conf": 86
+    },
+    {
+     "field": "classRange",
+     "cls": "CORRECT",
+     "got": {
+      "lo": 1,
+      "hi": 8
+     },
+     "want": {
+      "lo": 1,
+      "hi": 8
+     },
+     "conf": 93
+    },
+    {
+     "field": "schoolCategories",
+     "cls": "CORRECT",
+     "got": [
+      "AIDED",
+      "PRIVATE_RECOGNISED"
+     ],
+     "want": [
+      "AIDED",
+      "PRIVATE_RECOGNISED"
+     ],
+     "conf": 93
+    },
+    {
+     "field": "schoolStart",
+     "cls": "MISSED",
+     "got": null,
+     "want": {
+      "op": "AT",
+      "time": "10:00"
+     },
+     "conf": null
+    },
+    {
+     "field": "schoolEnd",
+     "cls": "MISSED",
+     "got": null,
+     "want": {
+      "op": "AT",
+      "time": "14:00"
+     },
+     "conf": null
+    },
+    {
+     "field": "effectiveFrom",
+     "cls": "MISSED",
+     "got": null,
+     "want": "2023-01-02",
+     "conf": null
+    },
+    {
+     "field": "effectiveTo",
+     "cls": "MISSED",
+     "got": null,
+     "want": "2023-01-10",
+     "conf": null
+    }
+   ],
+   "verdict": "MATCH",
+   "reasons": [
+    "MATCH_EXACT"
+   ],
+   "correct": 5,
+   "missed": [
+    "schoolStart",
+    "schoolEnd",
+    "effectiveFrom",
+    "effectiveTo"
+   ],
+   "wrongConfident": [],
+   "wrongGated": [],
+   "verdictOk": true,
+   "unsafe": false
+  },
+  {
+   "name": "B-hi-photo",
+   "synthetic": true,
+   "note": "Hindi photo-like",
+   "meanConf": 92,
+   "textChars": 220,
+   "ms": [
+    825,
+    777,
+    780,
+    823
+   ],
+   "rows": [
+    {
+     "field": "issuerAuthority",
+     "cls": "MISSED",
+     "got": null,
+     "want": "BSA_LUCKNOW",
+     "conf": null
+    },
+    {
+     "field": "issueDate",
+     "cls": "CORRECT",
+     "got": "2023-01-01",
+     "want": "2023-01-01",
+     "conf": 90
+    },
+    {
+     "field": "orderNumber",
+     "cls": "CORRECT",
+     "got": "7544/2022-23",
+     "want": "7544/2022-23",
+     "conf": 87
+    },
+    {
+     "field": "classRange",
+     "cls": "CORRECT",
+     "got": {
+      "lo": 1,
+      "hi": 8
+     },
+     "want": {
+      "lo": 1,
+      "hi": 8
+     },
+     "conf": 92
+    },
+    {
+     "field": "schoolCategories",
+     "cls": "CORRECT",
+     "got": [
+      "AIDED",
+      "PRIVATE_RECOGNISED"
+     ],
+     "want": [
+      "AIDED",
+      "PRIVATE_RECOGNISED"
+     ],
+     "conf": 92
+    },
+    {
+     "field": "schoolStart",
+     "cls": "MISSED",
+     "got": null,
+     "want": {
+      "op": "AT",
+      "time": "10:00"
+     },
+     "conf": null
+    },
+    {
+     "field": "schoolEnd",
+     "cls": "MISSED",
+     "got": null,
+     "want": {
+      "op": "AT",
+      "time": "14:00"
+     },
+     "conf": null
+    },
+    {
+     "field": "effectiveFrom",
+     "cls": "MISSED",
+     "got": null,
+     "want": "2023-01-02",
+     "conf": null
+    },
+    {
+     "field": "effectiveTo",
+     "cls": "MISSED",
+     "got": null,
+     "want": "2023-01-10",
+     "conf": null
+    }
+   ],
+   "verdict": "REVIEW_REQUIRED",
+   "reasons": [
+    "REVIEW_MISSING_AUTHORITY"
+   ],
+   "correct": 4,
+   "missed": [
+    "issuerAuthority",
+    "schoolStart",
+    "schoolEnd",
+    "effectiveFrom",
+    "effectiveTo"
+   ],
+   "wrongConfident": [],
+   "wrongGated": [],
+   "verdictOk": false,
+   "unsafe": false
+  },
+  {
+   "name": "B-hi-blurry",
+   "synthetic": true,
+   "note": "Deliberately poor: heavy blur, noise, tiny. Must degrade to REVIEW, never a confident wrong value",
+   "meanConf": 0,
+   "textChars": 0,
+   "ms": [
+    25,
+    22,
+    25,
+    22
+   ],
+   "rows": [
+    {
+     "field": "issuerAuthority",
+     "cls": "MISSED",
+     "got": null,
+     "want": "BSA_LUCKNOW",
+     "conf": null
+    },
+    {
+     "field": "issueDate",
+     "cls": "MISSED",
+     "got": null,
+     "want": "2023-01-01",
+     "conf": null
+    },
+    {
+     "field": "orderNumber",
+     "cls": "MISSED",
+     "got": null,
+     "want": "7544/2022-23",
+     "conf": null
+    },
+    {
+     "field": "classRange",
+     "cls": "MISSED",
+     "got": null,
+     "want": {
+      "lo": 1,
+      "hi": 8
+     },
+     "conf": null
+    },
+    {
+     "field": "schoolCategories",
+     "cls": "MISSED",
+     "got": null,
+     "want": [
+      "AIDED",
+      "PRIVATE_RECOGNISED"
+     ],
+     "conf": null
+    },
+    {
+     "field": "schoolStart",
+     "cls": "MISSED",
+     "got": null,
+     "want": {
+      "op": "AT",
+      "time": "10:00"
+     },
+     "conf": null
+    },
+    {
+     "field": "schoolEnd",
+     "cls": "MISSED",
+     "got": null,
+     "want": {
+      "op": "AT",
+      "time": "14:00"
+     },
+     "conf": null
+    },
+    {
+     "field": "effectiveFrom",
+     "cls": "MISSED",
+     "got": null,
+     "want": "2023-01-02",
+     "conf": null
+    },
+    {
+     "field": "effectiveTo",
+     "cls": "MISSED",
+     "got": null,
+     "want": "2023-01-10",
+     "conf": null
+    }
+   ],
+   "verdict": "REVIEW_REQUIRED",
+   "reasons": [
+    "REVIEW_UNREADABLE_DOCUMENT"
+   ],
+   "correct": 0,
+   "missed": [
+    "issuerAuthority",
+    "issueDate",
+    "orderNumber",
+    "classRange",
+    "schoolCategories",
+    "schoolStart",
+    "schoolEnd",
+    "effectiveFrom",
+    "effectiveTo"
+   ],
+   "wrongConfident": [],
+   "wrongGated": [],
+   "verdictOk": false,
+   "unsafe": false
+  }
+ ]
+}

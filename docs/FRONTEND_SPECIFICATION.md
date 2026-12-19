@@ -1,0 +1,269 @@
+# FRONTEND_SPECIFICATION.md — Kal School Hai?
+
+> Stack and versions: [TECHNOLOGY_DECISIONS.md](TECHNOLOGY_DECISIONS.md) TD-08/09/10. API: [API_SPECIFICATION.md](API_SPECIFICATION.md). Verdict semantics: [BACKEND_SPECIFICATION.md](BACKEND_SPECIFICATION.md) §6. Component names below are the exact file names under `apps/web/src/components`.
+
+## 1. Product feel and non-negotiables
+
+The app should feel like **a careful public-information notice board**: calm, plain language, strong typography, no chatbot, no admin-dashboard widgets, no AI sparkle iconography.
+
+| Rule | Detail |
+|---|---|
+| Not an official service | The site never uses the national emblem, "Government of …" wording, tricolour banding, `.gov`-style trust badges or any look-alike of `lucknow.nic.in`. A permanent line states: "Independent project. Not run by or affiliated with any government." (also avoids impersonation) |
+| Honest verdict language | Only the labels in §7. Banned strings: *fake, forged, genuine, authentic (about the upload), school is open, no closure found ⇒ open*. A lint test enforces this on all locale files |
+| Never green on OCR success | Green appears **only** for `MATCH`, which requires the engine rules R-1…R-6 |
+| Never definitive when uncertain | `UNVERIFIED`, `REVIEW_REQUIRED` use neutral/violet styling, an "uncertain" icon and the words "does not mean it is false" |
+| Mobile first | Designed at 360 × 640 first, one-handed, camera upload prominent |
+| Bilingual | English and Hindi (Devanagari), switchable on every page, remembered in `localStorage` (try/catch), default from `navigator.language` |
+
+## 2. Information architecture
+
+```mermaid
+flowchart TD
+  H["/ Home"] --> C["/check Upload and choose"]
+  H --> O["/orders Saved official orders"]
+  H --> A["/about How it works and limits"]
+  C --> R["/check/:verificationId Progress then Result"]
+  R --> OD["/orders/:orderId Order and source details"]
+  O --> OD
+  A --> P["/privacy Privacy and disclaimer"]
+  H --> P
+```
+
+| Route | Page | In nav? |
+|---|---|---|
+| `/` | Landing | logo |
+| `/check` | Upload + selection | primary CTA |
+| `/check/:verificationId` | Processing, then result (same URL; the URL is the source of truth) | — |
+| `/orders` | Index of saved orders for Lucknow (timeline) and "known leads" | "Saved orders" |
+| `/orders/:orderId` | One order: facts, clauses, relations, official source, saved copy | — |
+| `/about` | Methodology and limits | "How it works" |
+| `/privacy` | Privacy, retention, disclaimer | footer |
+| `*` | Not found | — |
+
+Header: logo (text mark "कल स्कूल है?" / "Kal School Hai?"), language toggle, and a thin **IndexStatusBadge** ("Saved orders last updated 19 Dec, 3:30 pm IST"). Footer: Privacy, About, disclaimer sentence, project/hackathon credit, AI-use disclosure link (`/about#ai`).
+
+## 3. User journeys
+
+| # | Journey | Steps |
+|---|---|---|
+| J-1 | **First-time visitor** | Landing → one-sentence promise "Upload the circular. Verify the order. Understand what actually applies." → 3-step explainer (Upload → We compare with saved official orders → See what applies and why) → limits panel ("Saved copies, not live. Not found does not mean false. We never say school is open.") → CTA "Check a circular" |
+| J-2 | **Upload a circular** | `/check`: (1) choose photo/PDF (camera or gallery) → instant preview and client checks (type, ≤ 8 MB, PDF page count: 1 by default, 3 only when `config.maxPages` says the optional Textract provider is on); (2) select child's class (Pre-primary/Nursery, 1–12), school type (Government/Council, Aided, Private recognised, Not sure), date (default tomorrow, IST); (3) "Check this circular". No names, no phone, no school name fields exist |
+| J-3 | **Waiting** | Navigates to `/check/:id`; ProcessingTimeline shows 4 steps (Uploading, Reading the document, Understanding the details, Comparing with saved orders) with the current step announced via `aria-live="polite"`. After 60 s: "Still working…". On `FAILED`: ErrorState with retry (re-POST using the same upload if still valid, else back to `/check`) |
+| J-4 | **MATCH** | Banner (green, check icon): "Matches an official order we have saved." Shows what that means and does not mean; field comparison (all rows equal); source card; "Orders that apply to your date" (list); warnings (open-ended, contested if any) |
+| J-5 | **CONFLICT** | Banner (red-brown, split-arrow icon): "This circular differs from the official order on: [fields]". Comparison table highlights each differing row with "Your circular says X / Official order says Y" and quote chips; source card; guidance "Check with the school or the official page below. We cannot say why it differs." |
+| J-6 | **SUPERSEDED** | Banner (amber, replace icon): "A newer official order applies to your class and date." Timeline: older (your circular) → newer (successor) with the relation basis; if basis is curator reading, show "our reading of how these orders relate" |
+| J-7 | **UNVERIFIED** | Banner (slate, question icon): "We could not find this in our saved orders. This does not mean it is false." Shows "What our saved orders say for your date" (if any) with the explicit line "This is not a statement that school is open or closed." Lookalike hint if present. Suggests: check the school and the district page |
+| J-8 | **REVIEW_REQUIRED** | Banner (violet, eye icon): "We could not read this clearly enough." Lists the specific reason in plain words (blurry, date missing, several orders in one image, class unclear) + "Retake the photo" tips and a button to upload again |
+| J-9 | **NOT_APPLICABLE** | Banner (blue-grey, map-pin icon): "This order is for [another district / other classes / another school type], not your selection." Shows what the order covers |
+| J-10 | **Browse saved orders** | `/orders`: timeline of eligible orders with issuer and dates; separate "Reported, not yet verified by us" list for leads; each links to `/orders/:id` |
+
+## 4. Page specifications
+
+### 4.1 Landing `/`
+Content: promise line; primary button; "How it works" in 3 cards; "What this tool will never do" (4 bullets); IndexStatusBadge; sample result card (**clearly labelled "Example, not a real order"**). States: loading index status (skeleton badge); error (badge hidden, no blocking).
+
+### 4.2 Check `/check`
+Layout (mobile): stacked cards: **1 Document**, **2 About your child** ("for matching only; we do not ask for name or school"), **3 Date**, sticky bottom bar with the submit button.
+Interactions: drag-and-drop on desktop, `<input type="file" accept="image/jpeg,image/png,application/pdf" capture="environment">` on mobile (two buttons: "Take a photo", "Choose a file"). SHA-256 computed with `crypto.subtle.digest` before requesting the upload ticket. Progress bar during S3 POST (XHR for progress events).
+Validation (react-hook-form + shared zod): class required; school type required; date within −30…+30 days; file required. Error messages are inline and linked with `aria-describedby`.
+States: idle; file-selected (preview); uploading (disabled form, progress); error (rate limited with `Retry-After`, capacity reached, file too large, network); success → navigate.
+PDF handling: with the default free OCR provider, a **one-page** PDF is rasterised in the browser (`pdfjs-dist`, lazy `import()`, `isEvalSupported: false`, worker same-origin) to a PNG and that image is uploaded; > 1 page: block with "Please upload only the page with the order" (the limit is 3 pages only when the optional Textract provider is enabled; the page reads `maxPages` from `/config.json`). Show a small "Try a sample" control that runs the pipeline on a labelled sample (never presented as a real notice).
+
+### 4.3 Result `/check/:verificationId`
+Polling: `useQuery` on `/status`: 1.5 s interval for the first 20 s then 3 s; stops at `COMPLETE`/`FAILED`; then fetches the full resource (and lazily `/evidence`, `/ocr`). Result sections in this order:
+
+1. **VerdictBanner** (icon + verdict label + one-sentence meaning + "what this does *not* mean").
+2. **SelectionSummary** (class, school type, date; "Change" link re-runs with the same upload while the ticket/upload is valid).
+3. **ReadSummary** ("What we read from your document"): field list with quote chips and confidence dots; fields we could not read marked "not found in your document".
+4. **FieldComparisonTable** (when anchored): rows = field; columns = "Your circular" / "Official order" / status; differing rows highlighted by pattern **and** text, not colour only.
+5. **OfficialSourceCard(s)**: issuer, order number (or "No order number printed"), issue date, validity ("No end date stated"), source page link (opens official site in a new tab with `rel="noopener noreferrer"`), "View our saved copy" (presigned), "Saved on [date]".
+6. **ApplicableOrdersList** ("Orders in our saved set that apply to your class and date"): all governing orders, equal visual weight, with the sentence "We do not rank orders. If two apply, check both."
+7. **WarningList** (from `warnings[]`): plain-language lines, always including the school-notice limitation.
+8. **HowWeDecided** (accordion, collapsed): RuleTrace entries in plain language with rule IDs (for transparency).
+9. **PrivacyActions**: "Delete my upload now" (calls DELETE), "Result is kept for 7 days", share-link not in MVP.
+
+Skeletons per section while loading; on `404` (expired): EmptyState "This result has expired or was deleted".
+
+### 4.4 Orders `/orders` and `/orders/:orderId`
+List: OrderCard per eligible order (issuer, issue date, "classes covered", "validity", "relations"), sorted newest first, with a **Timeline** component that also shows relation arrows ("replaces", "extends") labelled with basis. Leads in a separate collapsed section titled "Reported in the news or listed on the district site, not yet checked by us" with `Not used for verification` chip. Detail: facts table, clauses table (class range, school types, dates, times, quote), relations, source cards, revision history (P1).
+
+### 4.5 About `/about`
+Methodology in plain language: what is compared, what "saved copy" means, the six outcomes, why "not found" is not "fake", how AI is used (locating text only) and that code decides; known limits; the AI-tool use disclosure required by the hackathon (`#ai`). Link to the repo.
+
+### 4.6 Privacy `/privacy`
+What we store (file 1 day, OCR text 7 days, result 7 days), what we do not collect (names, phone numbers, school names), logs, deletion button, contact (repo issues).
+
+## 5. Component inventory
+
+All components are function components with TypeScript props; no class components. "Loading/Error" columns describe the component's own behaviour.
+
+| Component | Responsibility | Props | State | Events | Loading / Error | Responsive |
+|---|---|---|---|---|---|---|
+| `AppShell` | Header, footer, language toggle, skip link, `<main id="main">` | `children` | none | `onLanguageChange` | — | Header collapses to logo + toggle at < 640 px |
+| `LanguageToggle` | Switch en/hi | none | i18n language | `change` | — | Segmented 44 px targets |
+| `IndexStatusBadge` | "Saved orders last updated …" with stale styling | `districtCode` | query | — | Skeleton; hides on error | Wraps under logo on mobile |
+| `DisclaimerBar` | Persistent not-official, not-live statement | `variant: 'compact'\|'full'` | none | — | — | Compact on result pages |
+| `FileDropzone` | Choose/drop/camera, client checks | `value`, `onChange`, `maxBytes`, `maxPages` | drag-over, error | `onChange(file\|null)`, `onError` | Error text with `role="alert"` | Two stacked buttons on mobile; dropzone on ≥ 768 px |
+| `DocumentPreview` | Image or PDF first-page preview, zoom, page switcher | `file` or `url`, `highlights?: Highlight[]` | zoom, page | `onPageChange` | Skeleton; "Preview unavailable" fallback | Full width; pinch-zoom container |
+| `QueryForm` | Class, school type, date | `defaultValues`, `onSubmit` | RHF state | `submit` | Inline errors | Single column; two columns ≥ 768 px |
+| `ClassPicker` | 13 options (Pre-primary…12), bilingual labels | `value`, `onChange` | — | `change` | — | Grid of 4 columns on mobile |
+| `SchoolTypeRadio` | 4 options with helper text explaining each | `value`, `onChange` | — | `change` | — | Stacked |
+| `DatePickerField` | Native `<input type="date">` with min/max, quick buttons "Today", "Tomorrow" | `value`, `min`, `max` | — | `change` | Inline error | Native picker on mobile |
+| `SubmitBar` | Sticky submit with progress | `disabled`, `progress`, `onClick` | — | `click` | Progress state | Sticky bottom on mobile, inline ≥ 768 px |
+| `ProcessingTimeline` | 4-step progress with `aria-live` | `status`, `stageIndex`, `elapsedMs` | none | — | "Still working" after 60 s | Vertical on mobile, horizontal ≥ 768 px |
+| `VerdictBanner` | Verdict icon, label, meaning, non-meaning | `verdict`, `reasonCodes`, `summary` | — | — | — | Full-bleed on mobile |
+| `VerdictBadge` | Small chip used in lists | `verdict` | — | — | — | — |
+| `ReadSummary` | Fields read from the upload with quotes | `extraction`, `ocrLines` | expanded rows | `onHighlight(fieldId)` | Skeleton | Cards on mobile; table ≥ 768 px |
+| `ConfidenceDots` | 3-level confidence indicator with text alternative | `value: number\|null` | — | — | "Not scored" for null | — |
+| `FieldComparisonTable` | Uploaded vs official, per field | `diffs`, `rows` | — | `onEvidence(id)` | — | Stacked key/value cards on mobile |
+| `QuoteChip` | Opens the evidence popover (quote, page, line) | `evidenceId` | open | `open` | — | Bottom sheet on mobile |
+| `OfficialSourceCard` | Order facts and source links | `order`, `source` | — | `onViewSavedCopy` | Skeleton; presigned error → "Saved copy unavailable" | Full width |
+| `ApplicableOrdersList` | Governing orders, equal weight | `orderIds`, `warnings` | — | — | Skeleton | Stacked |
+| `OrderTimeline` | Orders over time with relation arrows | `orders` | — | `select(orderId)` | Skeleton | Vertical list |
+| `OrderCard` | Summary of one order | `order`, `compact?` | — | `click` | — | — |
+| `RelationNote` | Explains supersession and its basis | `relation` | — | — | — | — |
+| `WarningList` | Warnings in plain language | `warnings` | — | — | — | — |
+| `HowWeDecided` | Rule trace accordion | `trace` | open | — | Lazy fetch | — |
+| `LeadNotice` | "Reported, not verified by us" chip and text | `order` | — | — | — | — |
+| `ErrorState` | Failure with retry and explanation | `failure`, `onRetry` | — | `retry` | — | — |
+| `EmptyState` | Expired / not found | `titleKey`, `actions` | — | — | — | — |
+| `PrivacyActions` | Delete button, retention note | `verificationId` | confirm | `deleted` | Disabled while deleting | — |
+| `ToastRegion` | Non-blocking messages | — | queue | — | — | — |
+
+Shared hooks: `useVerificationStatus(id)`, `useVerification(id)`, `useEvidence(id)`, `useOrders(query)`, `useIndexStatus()`, `useUpload()` (hash → ticket → S3 POST → create). API client `apiFetch<T>()` validates responses with the shared zod schemas and throws typed errors mapped to localized messages.
+
+## 6. Client state and data flow
+
+| Concern | Approach |
+|---|---|
+| Server state | TanStack Query: keys `['index', district]`, `['orders', district, filters]`, `['order', id]`, `['verification', id]`, `['status', id]`, `['evidence', id]`; `staleTime` 60 s for orders, 0 for verifications |
+| Polling | `refetchInterval` function based on `status` and elapsed time |
+| Forms | react-hook-form + `zodResolver` with the shared schema |
+| UI state | `useState`/`useReducer` in the owning component |
+| Persistence | `localStorage` (guarded): language; list of the last 5 `verificationId`s with timestamps ("Recent checks", convenience only). Storage failures are ignored |
+| Errors | Error boundary at route level; API errors → `ErrorState` with localized text by error code |
+| Code splitting | `pdfjs-dist` and the `/orders` pages lazy-loaded; target initial JS ≤ 150 kB gzip (to be measured) |
+
+## 7. Content: verdict labels and standing statements
+
+English (**source of truth**) and Hindi (needs review by a native Hindi speaker before submission). Keys live in `apps/web/src/locales/{en,hi}/common.json`.
+
+| Key | English | Hindi |
+|---|---|---|
+| `verdict.MATCH.title` | Matches an official order we have saved | हमारे सहेजे गए सरकारी आदेश से मेल खाता है |
+| `verdict.CONFLICT.title` | Differs from the official order | सरकारी आदेश से अंतर मिला |
+| `verdict.SUPERSEDED.title` | A newer official order applies | अब नया सरकारी आदेश लागू है |
+| `verdict.UNVERIFIED.title` | Not found in our saved orders | हमारे सहेजे गए आदेशों में नहीं मिला |
+| `verdict.REVIEW_REQUIRED.title` | We could not read this clearly enough | हम इसे साफ़ तौर पर पढ़ नहीं पाए |
+| `verdict.NOT_APPLICABLE.title` | This order is not for your selection | यह आदेश आपके चयन के लिए नहीं है |
+| `notice.unverified` | This does not mean the circular is false. An official order may exist that we have not saved yet. | इसका मतलब यह नहीं कि परिपत्र ग़लत है। हो सकता है कि कोई आदेश हो जो हमने अभी सहेजा न हो। |
+| `notice.notLive` | We compare with saved copies of official orders. This is not live government verification. | हम सरकारी आदेशों की सहेजी हुई प्रतियों से मिलान करते हैं। यह सरकार द्वारा सीधा सत्यापन नहीं है। |
+| `notice.schoolNotices` | Notices issued by your school itself are not covered. Please check with the school. | आपके स्कूल द्वारा जारी सूचनाएँ यहाँ शामिल नहीं हैं। कृपया स्कूल से पूछें। |
+| `notice.independent` | Independent project. Not run by or affiliated with any government. | स्वतंत्र परियोजना। किसी सरकार द्वारा संचालित या उससे संबद्ध नहीं। |
+| `notice.noEndDate` | The order does not state an end date. It stays in force until a newer order says otherwise. (Our reading of the document.) | आदेश में समाप्ति तिथि नहीं दी गई है। यह नए आदेश तक लागू माना जाता है। (दस्तावेज़ की हमारी व्याख्या।) |
+
+Reason-code copy: every `ReasonCode` and `WarningCode` has a plain-language key `reason.<CODE>` in both languages (completeness is a unit test: the key set equals the enum set). Copy must state *what we found*, never *what to conclude about school*.
+
+## 8. Design system
+
+### 8.1 Colour tokens (Tailwind v4 `@theme` variables)
+
+| Token | Hex | Use | Checked contrast |
+|---|---|---|---|
+| `--color-ink` | `#14213D` | Body text, headings | 15.2:1 on paper |
+| `--color-paper` | `#FBF9F4` | Page background | — |
+| `--color-surface` | `#FFFFFF` | Cards | — |
+| `--color-muted` | `#4A5568` | Secondary text | 7.2:1 on paper |
+| `--color-primary` | `#1F4E79` | Buttons, links | white on it 8.7:1; link on paper 8.2:1 |
+| `--color-border` | `#8A8576` | Input borders | 3.5:1 (non-text ≥ 3:1) |
+| `--color-hairline` | `#D9D4C7` | Decorative dividers only | — |
+| `--color-focus` | `#B45309` | 3 px focus ring + 2 px offset | 4.8:1 on paper |
+| Verdict MATCH | text `#14532D` on `#E6F4EA`, border `#2F855A` | | 8.0:1 |
+| Verdict CONFLICT | `#7F1D1D` on `#FDECEC`, border `#C53030` | | 8.8:1 |
+| Verdict SUPERSEDED | `#7A4B00` on `#FFF4DB`, border `#B7791F` | | 6.8:1 |
+| Verdict UNVERIFIED | `#1A202C` on `#EDF2F7`, border `#718096` | | 14.5:1 |
+| Verdict REVIEW_REQUIRED | `#44337A` on `#F1ECFB`, border `#6B46C1` | | 9.1:1 |
+| Verdict NOT_APPLICABLE | `#1A365D` on `#E8F1F8`, border `#2B6CB0` | | 10.6:1 |
+
+Contrast values were computed with the WCAG 2.x relative-luminance formula (19 Dec 2026). Verdicts are always conveyed by **icon + text + border pattern**, never colour alone (CONFLICT = double border, SUPERSEDED = dashed border, UNVERIFIED/REVIEW = dotted border, MATCH = solid).
+
+### 8.2 Typography
+
+| Role | Font | Size / line height | Weight |
+|---|---|---|---|
+| Body | Noto Sans + Noto Sans Devanagari (self-hosted via `@fontsource`, `font-display: swap`, subsets `latin` and `devanagari` only) | 16/26 px (Devanagari line height 1.7) | 400 |
+| Small | same | 14/22 | 400 |
+| H1 | same | 28/36 mobile, 36/44 ≥ 768 px | 700 |
+| H2 | same | 22/30 | 600 |
+| H3 | same | 18/26 | 600 |
+| Verdict title | same | 22/30 | 700 |
+| Mono (rule IDs, hashes) | `ui-monospace` stack | 13/20 | 400 |
+
+Minimum text size 14 px; the user can zoom to 200% without horizontal scrolling.
+
+### 8.3 Spacing, layout, shape
+
+4 px base unit (Tailwind spacing). Content column max 720 px (text) / 960 px (orders table); page padding 16 px mobile, 24 px ≥ 768 px. Breakpoints: 360 (design baseline), 640, 768, 1024. Radius: 8 px controls, 12 px cards, 999 px chips. Elevation: border-based, one subtle shadow for popovers. Touch targets ≥ 44 × 44 px.
+
+### 8.4 Primitives
+
+| Element | Spec |
+|---|---|
+| Buttons | Primary (filled `primary`), Secondary (outline), Ghost, Destructive (outline red, text confirm for deletion). Min height 48 px, visible focus ring, loading state with spinner **and** text |
+| Cards | Surface white, 1 px hairline border, 12 px radius, 16 px padding |
+| Alerts | 4 kinds (info, caution, error, neutral); left icon, title, text; `role="status"` or `role="alert"` as appropriate |
+| Status indicators | `VerdictBadge` (icon + text), `ConfidenceDots` (3 dots + text alternative "high/medium/low/not scored") |
+| Form elements | 48 px inputs, visible labels (never placeholder-only), helper text, error text with icon, radio cards for school type, native date input |
+| Document preview | Neutral grey surround, page frame with shadow, zoom controls, highlight overlay rectangles from OCR boxes (dashed outline, not colour-only) |
+| Icons | `lucide-react` 1.94.0, 20/24 px, always paired with text; decorative icons `aria-hidden` |
+
+## 9. Accessibility (core requirement, WCAG 2.2 AA target)
+
+* Landmarks (`header`, `nav`, `main`, `footer`), skip link, one `<h1>` per page, logical heading order.
+* All interactive elements keyboard-operable; visible focus; no keyboard traps in the preview/zoom and bottom-sheet components (focus is trapped only inside modal dialogs and returned on close).
+* Dynamic updates (`ProcessingTimeline`, errors) use `aria-live`; the verdict banner receives focus on first render of a completed result.
+* Language attributes: `<html lang>` follows the toggle; Hindi text blocks inside English pages get `lang="hi"`.
+* Images of the uploaded document have alt text "Your uploaded circular, page N"; highlights are described in the evidence popover text.
+* Reduced motion respected; no auto-playing media.
+* Testing: `@axe-core/playwright` on every route and every verdict variant (zero serious/critical violations is a merge gate), plus a manual screen-reader pass (TalkBack or NVDA) on the result page before submission.
+
+## 10. UX safeguards (checked by tests)
+
+1. The word list in §1 never appears in any locale file.
+2. Verdict banner colour map is exhaustive and `MATCH` is the only green.
+3. `UNVERIFIED`/`REVIEW_REQUIRED` banners always include the "does not mean false" / "check the original" sentence.
+4. Any page that shows applicable orders includes "This is not a statement about whether school is open or closed."
+5. IndexStatusBadge shows an amber stale style when `isStale`.
+6. No analytics or third-party scripts. No cookies set by the app.
+7. Result pages contain no primary action that suggests acting on the verdict (for example no "Share as verified").
+
+## 11. i18n
+
+`i18next` 27.2.15 + `react-i18next` 18.0.3; namespaces `common`, `check`, `result`, `orders`, `about`. Dates formatted with `Intl.DateTimeFormat` in `en-IN`/`hi-IN` with `timeZone: 'Asia/Kolkata'`; digits remain Western Arabic numerals in both languages for consistency with the documents. Plural/gender rules avoided by sentence design. Missing-key test: `en` and `hi` have identical key sets.
+
+## 12. Performance and offline
+
+Budget: LCP ≤ 2.5 s on a mid-range Android over 4G for `/`; initial JS ≤ 150 kB gzip; images are the user's own uploads (never re-hosted). No service worker in the MVP.
+
+## 12. Display rules driven by the fixtures (additions)
+
+| Requirement | Rule |
+|---|---|
+| Time wording | Render a `TimeConstraint` with its operator words, in the active language: `AFTER 09:30` ⇒ "classes begin after 09:30" (HI: "9:30 बजे के बाद" with native review); `AT 10:00` to `AT 14:00` ⇒ "10:00 to 14:00". Never print "at 09:30" for `AFTER`. `schoolEnd = null` ⇒ show nothing (no "closing time not stated" alarm; it appears only in the details table as "not stated") |
+| Missing end date | `effectiveToStatus = NOT_STATED` ⇒ details row "End date: not stated in the order" and the open-ended warning text. Never "valid until further notice" |
+| Date labels (four distinct) | "Issued", "Takes effect" (or "not stated; taken from the issue date"), "Ends" (or "not stated"), "Last seen on the official site" (only when present). Never merged into one "date" |
+| Order number | `PARTIAL` ⇒ "Reference number partly legible: starts 406" with no suffix and no "exact match" claim |
+| Exceptions | Informational chip "Also stated in this order: Winter vacations in parishadiya schools remain unchanged" with the label "from the order's text; we do not interpret it". Never styled as a closure or opening |
+| Scope wording | Show `schoolScopeWording` next to the mapped categories; for `SPECIFIED` boards show the list with "not checked by this tool" |
+| Provenance card | Issuing office, listing title and section, official page link, original file link, "original not saved by this project" when `fileKey = null`, verification method ("checked by the project owner against the original") |
+| Historical | An order whose `effectiveTo` is before today's date is labelled "Past order (ended 10 Jan 2023)" in `/orders` and never appears as governing |
+| Samples | "Try a sample" runs a labelled sample through the real pipeline (default `fixture` OCR) and shows a persistent "Sample" ribbon on the result |
+| Cost transparency | The About page states: "This prototype uses free, open-source OCR by default." No paid-service claims |
+
+## 13. AWS evidence page `/about/aws` (Winter Hacks requirement; see AWS_COMPLIANCE_AUDIT §4, §7)
+
+* Route `/about/aws`, linked from the footer. Calls `GET /v1/ready` through the same-origin `/v1` base and renders: region, runtime (`deployment.runtime`), adapters (`aws`), stage, request id, and the table/bucket reachability flags. Also shows the last verification's `processing` block when one exists in the session.
+* Plain language: "This page ran on AWS Lambda in `<region>`. It is a prototype and not an official government service."
+* **No mock mode in the production build.** `VITE_MOCK_API` is read only when `import.meta.env.DEV`; a build test fails if mock code is in `dist/`. `apiBase` comes from `/config.json`; if it is not `/v1`-relative the app refuses to start outside dev.
+* The result page shows `processing.lambdaRequestId` (small, collapsed "Technical details") so the demo can match it to the CloudWatch log line.
+* Tests: unit (renders fields from a fixture response), E2E against `dev` (AWS-02 values appear), build test above.
