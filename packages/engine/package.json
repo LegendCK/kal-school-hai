@@ -1,0 +1,8 @@
+{
+  "name": "@ksh/engine",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@ksh/shared": "0.1.0" }
+}
