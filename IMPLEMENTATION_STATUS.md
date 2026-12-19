@@ -6,7 +6,21 @@ Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** 
 
 ---
 
-## M4: local backend (branch `m4-backend`, from M3 closeout `8b34843`; not merged)
+## M4: local backend (branch `m4-backend`, from M3 closeout `8b34843`; accepted and merged into `main`)
+
+### Acceptance and merge (owner-approved, 19 Dec 2026)
+
+- **Accepted:** the owner approved M4 after the fresh-clone pre-merge review of `a9dfdaf` (GO). Local M4 exit criteria passed; admin 16-20 (P1) and the deployed checks (INFRA PRE-09, AWS-04..AWS-11) are deferred, as tabled below.
+- **Merge:** `m4-backend` (`a9dfdaf`) merged into `main` (`6e889bb`) with a normal merge commit **`51735a9`** (`--no-ff`, no squash or rebase). It brings in 23 commits: preparation (3), M3 (12), E-2 (1), M4 (1) and the exit remediation (5). `m4-backend` is kept on GitHub. No tag was created or moved; `m1-pass` still points to `7af04aa`.
+- **Fresh-clone check before the merge** (remote `m4-backend` at `a9dfdaf`, `npm ci`, Node v26.15.1): tsc 0 errors; 633 passed, 3 skipped, 20 todo, 0 failed. The 3 skipped are the real-circular OCR tests, which run only when the git-ignored owner samples exist. Engine coverage 99.28 / 96.45 / 100 / 100; corpus 0 errors.
+- **On merged `main` (`51735a9`, Node v26.15.1, with the local samples):**
+  - tree identical to `a9dfdaf`;
+  - tsc 0 errors;
+  - `npx vitest run`: 34 files, 636 passed, 20 todo (admin 16-20 statuses, not counted as passed), 0 failed;
+  - engine coverage 99.28 / 96.45 / 100 / 100 (M1 baseline 99.2 / 95.87 / 100 / 100);
+  - K-03 51 passed + 20 todo; K-04 12 passed; no-live-AWS guard 14 passed;
+  - `corpus:validate`: 0 errors, 0 warnings.
+- **Not done:** no AWS operation, deployment or cloud resource; M5 not started.
 
 ### M4 exit-criteria review (19 Dec 2026)
 
@@ -100,7 +114,7 @@ Date: 2026-12-19 (IST). Local only: no AWS call, no deployment, no cloud resourc
 
 ---
 
-## M3: local OCR and multi-page document reading (branch `m3-ocr`, in progress)
+## M3: local OCR and multi-page document reading (branch `m3-ocr`; merged into `main` with M4 in `51735a9`)
 
 Date: 2026-12-19 (IST). Design: [docs/M3_0_PDF_PAGE_DESIGN.md](docs/M3_0_PDF_PAGE_DESIGN.md) (owner-directed M3-0). Local only: no AWS call, no deployment, no cloud resource. Not merged.
 
