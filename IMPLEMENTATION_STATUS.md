@@ -6,6 +6,22 @@ Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** 
 
 ---
 
+## M5: frontend core (branch `m5-frontend`, from `main` `5969e87`; in progress, local only)
+
+Scope (ROADMAP §3 M5 row, §3.1 step 5): Vite app, routes, upload page with in-browser PDF rasterisation, status polling, result page for all six verdicts, orders list, English copy. Exit: component tests and e2e J-1..J-5 and J-7 (Playwright) against the local dev server. AWS-01 is checked only at the first owner-run deployment. Out of scope (M6): evidence panel, order detail with provenance, Hindi, axe gate, 360 px pass, J-6 and J-8..J-10.
+
+### Slice 1: copy, verdict presentation, API client (no new dependencies)
+
+- `apps/web/src/locales/en/common.json`: verdict titles (FRONTEND 7), meaning and "does not mean" lines, standing notices, one plain line per reason and warning code, error, failure and status copy.
+- `apps/web/src/lib/verdict.ts`: verdict colours, border patterns and icons (FRONTEND 8.1); MATCH is the only green.
+- `apps/web/src/api/schemas.ts`, `client.ts`: `createApiClient()` / `apiFetch` with the same-origin `/v1` base; responses are validated with zod (`result` with the shared `VerificationResult`); every failure becomes one `ApiError` (`http`, `network`, `bad-response`) with a locale key and `Retry-After`.
+- Tests: `tests/web/api-client.test.ts` (11, against `createLocalApp` through a fetch adapter: upload → create → status → MATCH, delete then 404, pause 503, rate limit 429 with Retry-After, validation 400, malformed and network failures); `tests/web/copy-and-verdicts.test.ts` (16: key sets equal the shared enums, FRONTEND 10.1-10.4, verdict map). The forbidden-claims source scan now includes `apps/web/src`; its phrase list moved unchanged to `tests/lint/forbidden.ts`.
+- Mutation check: putting forbidden wording into the copy and a green colour on NOT_APPLICABLE made 4 tests fail; both changes were reverted.
+- Run (Node v26.15.1): tsc 0 errors; `npx vitest run` 36 files, 667 passed, 20 todo, 0 failed; corpus 0 errors.
+- Copy differs from spec text where the spec's own wording breaks the forbidden-claims lint: J-1 "We never say school is open" and 10.4 "whether school is open or closed" contain `school is open`, and "not live" contains `live`. The copy uses "not a statement about school being open or closed" and "saved copies can be out of date". The owner should confirm this.
+
+---
+
 ## M4: local backend (branch `m4-backend`, from M3 closeout `8b34843`; accepted and merged into `main`)
 
 ### Acceptance and merge (owner-approved, 19 Dec 2026)

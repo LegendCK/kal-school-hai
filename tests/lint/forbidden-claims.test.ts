@@ -4,24 +4,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { VerificationResult } from '@ksh/shared';
 import { A, B, absentF, found, q, run, uploadFrom } from '../helpers.js';
+import { FORBIDDEN } from './forbidden.js';
 
-/** Phrases no product string may contain (English). Hindi list follows native review (tests/lint/forbidden.hi.json, M6). */
-export const FORBIDDEN = [
-  /\bfake\b/i,
-  /\bforged\b/i,
-  /\bforgery\b/i,
-  /\bfraud/i,
-  /\bgenuine\b/i,
-  /\bauthentic/i,
-  /verified by the government/i,
-  /official confirmation/i,
-  /real-time/i,
-  /school is open/i,
-  /schools are open/i,
-  /open today/i,
-  /no closure/i,
-  /safe to send/i,
-];
 /** Extra words checked only in emitted result strings (source code legitimately contains `false`). */
 const FORBIDDEN_IN_OUTPUT = [...FORBIDDEN, /\blive\b/i, /\bfalse\b/i];
 
@@ -43,7 +27,7 @@ function strings(v: unknown, out: string[] = []): string[] {
 const ROOT = join(import.meta.dirname, '..', '..');
 
 describe('forbidden claims in source', () => {
-  const sourceFiles = ['packages/shared/src', 'packages/engine/src', 'services/api/src'].flatMap((d) => files(join(ROOT, d)));
+  const sourceFiles = ['packages/shared/src', 'packages/engine/src', 'services/api/src', 'apps/web/src'].flatMap((d) => files(join(ROOT, d)));
   it('scans a non-trivial number of files', () => expect(sourceFiles.length).toBeGreaterThan(5));
   for (const f of sourceFiles) {
     it(f.slice(ROOT.length + 1), () => {
