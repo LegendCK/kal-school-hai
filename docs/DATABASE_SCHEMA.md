@@ -303,7 +303,7 @@ The schema has **no** `schoolOpen`, `isClosed`, `isFake` or "genuine" field (che
 | `corpus` | `orders/<orderId>/<sourceId>.<ext>` | Original official file | Versioned, no expiry |
 | `corpus` | `manifest.json` | `{path, sha256, retrievedAt}[]` | Versioned |
 
-`OcrDocument`: `{ schemaVersion, provider: "tesseract" | "fixture" | "textract" | "bedrock-vision", providerVersion, createdAt, meanConfidence: number|null, pages: [{ page, widthPx, heightPx, lines: [{ lineId: "p1-l07", text, confidence: number|null, bbox: {left, top, width, height} /* 0–1 fractions, null for bedrock-vision */ }] }] }`. Raw Textract responses are **not** stored (smaller, less personal data).
+`OcrDocument`: `{ schemaVersion, provider: "tesseract" | "pdf-text" | "fixture" | "textract" | "bedrock-vision", providerVersion, createdAt, meanConfidence: number|null, pages: [{ page, widthPx, heightPx, lines: [{ lineId: "p1-l07", text, confidence: number|null, bbox: {left, top, width, height} /* 0–1 fractions, null for bedrock-vision */ }], source?: "TEXT_LAYER" | "OCR", quality?: {usable, reasons[]}, renderSha256? }] }`. Multi-page reading ([M3_0_PDF_PAGE_DESIGN.md](M3_0_PDF_PAGE_DESIGN.md)): `provider` is `tesseract` if any page was OCR'd, else `pdf-text`; `meanConfidence` is the character-weighted mean over OCR lines only (`null` when none); text-layer lines have `confidence: null`. Raw Textract responses are **not** stored (smaller, less personal data).
 
 ## 8. Example records
 

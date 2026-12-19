@@ -727,7 +727,7 @@ components:
         sizeBytes: { type: integer }
         pages: { type: [integer, 'null'] }
         sha256: { $ref: '#/components/schemas/Sha256' }
-        ocrProvider: { type: [string, 'null'], enum: [tesseract, fixture, textract, bedrock-vision, null] }
+        ocrProvider: { type: [string, 'null'], enum: [tesseract, pdf-text, fixture, textract, bedrock-vision, null] }
         ocrMeanConfidence: { type: [number, 'null'], minimum: 0, maximum: 100 }
     ExtractedField:
       type: object
@@ -886,7 +886,7 @@ components:
               properties:
                 region: { type: string }
                 runtime: { type: string }
-                ocrProvider: { type: string, enum: [tesseract, fixture, textract, bedrock-vision] }
+                ocrProvider: { type: string, enum: [tesseract, pdf-text, fixture, textract, bedrock-vision] }
                 lambdaRequestId: { type: string, description: The processing worker's own context.awsRequestId, persisted by the worker when it starts. Not the asynchronous-invoke acknowledgement id and not the public API request id. }
                 ocrCacheHit: { type: boolean }
                 durationMs: { type: integer }
@@ -937,7 +937,7 @@ components:
       type: object
       required: [provider, pages]
       properties:
-        provider: { type: string, enum: [tesseract, fixture, textract, bedrock-vision] }
+        provider: { type: string, enum: [tesseract, pdf-text, fixture, textract, bedrock-vision] }
         meanConfidence: { type: [number, 'null'] }
         pages:
           type: array
@@ -951,6 +951,15 @@ components:
               lines:
                 type: array
                 items: { $ref: '#/components/schemas/OcrLine' }
+              source: { type: string, enum: [TEXT_LAYER, OCR], description: How the page was read (embedded PDF text or Tesseract OCR). }
+              quality:
+                type: object
+                description: Deterministic text-layer quality check for the page (M3-0 design section 3).
+                required: [usable, reasons]
+                properties:
+                  usable: { type: boolean }
+                  reasons: { type: array, items: { type: string } }
+              renderSha256: { $ref: '#/components/schemas/Sha256' }
     IndexStatus:
       type: object
       required: [districtCode, indexedAt, orderCount, verdictEligibleCount, isStale]

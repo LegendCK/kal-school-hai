@@ -27,7 +27,8 @@ export const Env = z
     BUCKET_DATA: z.string().optional(),
     BUCKET_CORPUS: z.string().optional(),
     PROCESS_FUNCTION_NAME: z.string().optional(),
-    OCR_PROVIDER: OcrProviderId.default('tesseract'),
+    // pdf-text is a document source recorded by the reader, not an OCR engine one can select.
+    OCR_PROVIDER: OcrProviderId.exclude(['pdf-text']).default('tesseract'),
     OCR_PROVIDER_FALLBACK: z.enum(['none', 'tesseract']).default('none'),
     ENABLE_TEXTRACT: flag,
     ENABLE_BEDROCK: flag,

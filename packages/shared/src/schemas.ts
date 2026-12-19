@@ -13,6 +13,7 @@ import {
   FieldStatus,
   InstructionType,
   OcrProviderId,
+  PageSource,
   OrderNumberStatus,
   OrderSchoolCategory,
   OrderStatus,
@@ -357,6 +358,10 @@ export const OcrDocument = z.object({
       widthPx: z.number().int().nullable(),
       heightPx: z.number().int().nullable(),
       lines: z.array(OcrLine),
+      // Page-level evidence (M3-0 design C2), optional so earlier documents stay valid.
+      source: PageSource.optional(),
+      quality: z.object({ usable: z.boolean(), reasons: z.array(z.string()) }).optional(),
+      renderSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
     }),
   ),
 });

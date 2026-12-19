@@ -73,8 +73,14 @@ export const INSTRUCTION_TYPES = ['CLOSED', 'REVISED_TIMING', 'ONLINE_PERMITTED'
 export const InstructionType = z.enum(INSTRUCTION_TYPES);
 export type InstructionType = z.infer<typeof InstructionType>;
 
-export const OCR_PROVIDERS = ['tesseract', 'fixture', 'textract', 'bedrock-vision'] as const;
+// `pdf-text`: every page came from the PDF's embedded text (M3-0 design C1). It is a document source, not an OCR
+// engine, so it is not a valid OCR_PROVIDER setting (config excludes it).
+export const OCR_PROVIDERS = ['tesseract', 'pdf-text', 'fixture', 'textract', 'bedrock-vision'] as const;
 export const OcrProviderId = z.enum(OCR_PROVIDERS);
+/** How one page was read (M3-0 design C2). */
+export const PAGE_SOURCES = ['TEXT_LAYER', 'OCR'] as const;
+export const PageSource = z.enum(PAGE_SOURCES);
+export type PageSource = z.infer<typeof PageSource>;
 export type OcrProviderId = z.infer<typeof OcrProviderId>;
 
 export const FAILURE_CODES = ['UNSUPPORTED_FILE', 'TOO_MANY_PAGES', 'OCR_UNAVAILABLE', 'STORAGE_ERROR', 'TIMEOUT', 'INTERNAL'] as const;
