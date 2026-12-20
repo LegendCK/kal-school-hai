@@ -30,6 +30,13 @@ The owner authorised M2-live in principle, with a review checkpoint before any p
 - **arm64 package:** the functions are architecture-neutral JS bundles, and the layer is JS + WASM. The inert win32 `canvas` binary is unchanged. Tesseract on real arm64 stays BLOCKED until a deployed request runs it.
 - **Validation after the fix:** typecheck 0 errors; vitest 60 files, 1043 passed, 20 todo; `sam validate --lint` valid; `cfn-lint --regions ap-south-1` exit 0.
 
+**Quota request (owner-approved for the minimum of 107; 20 Dec 2026): REJECTED by AWS, nothing created.**
+- Reconfirmed with read-only calls first: quota 10, unreserved 10, no functions in `ap-south-1` (R = 0), no earlier requests. The minimum is 107 + 0 = 107.
+- `service-quotas request-service-quota-increase` (Lambda `L-B99A9384`, desired value 107) returned `IllegalArgumentException: You must provide a quota value greater than the default quota value of 1000.0`.
+- No request ID was issued, and the request history for the quota is empty afterwards.
+- The account's applied value (10) is below the AWS default (1000), and Service Quotas accepts only requests above the default.
+- Per the owner's instruction, no alternative was chosen. Deployment is still blocked, and M2-live remains DEFERRED, NOT PASSED.
+
 ### M2-local acceptance (20 Dec 2026)
 
 **Owner decision (20 Dec 2026):** M2-local is accepted. **M2-live and every deployment-dependent test remain DEFERRED, NOT PASSED:** AWS-01 to AWS-12 against a deployment, AWS-12 live, PRE-08, P-10 on `dev`, Tesseract on real arm64, and the per-route throttling check. None of them is counted as passed.
