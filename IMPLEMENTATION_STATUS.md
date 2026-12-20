@@ -15,6 +15,40 @@ Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** 
 
 ---
 
+## M7: hardening, local parts (branch `m2-infra`, local only; 20 Dec 2026)
+
+Commit `cceb11c`. No AWS call, no deployment. No change to the engine, its rules, the API contract or the database schema; no new dependency (ESLint and typescript-eslint were already dev dependencies).
+
+**What changed:**
+- **Production build under the deployed CSP.** `npm run preview -w @ksh/web` serves `apps/web/dist` with the security headers from `template.yaml`. The CSP is the deployed one except the single upload origin in `connect-src`: deployed, the S3 bucket; locally, the dev server's `/local-uploads` (`KSH_UPLOAD_ORIGIN`, default `http://127.0.0.1:8787`, local addresses only). `tests/m7/csp.test.ts` keeps the two in step.
+- **Finding, fixed:** Zod 4 probes for `eval` with `Function('')` once per page load. Under the deployed CSP the probe fails (Zod then uses its plain parser) and the browser logs a `script-src` violation report on every page. `apps/web/src/zod-config.ts` (imported first by `main.tsx`) sets `z.config({ jitless: true })`, which selects the same plain parser up front. Parsing behaviour is unchanged and nothing tries `eval`. The CSP was not loosened.
+- **ESLint configured** (`eslint.config.js`, typescript-eslint recommended, no type information) and run as `npm run -s lint` in the existing CI workflow. Fixes: three unused names, a comma expression in `scripts/check-web-bundle.mjs`, an unused disable comment. Kept styles (short-circuit statements, `interface X extends Y {}`) are allowed in the config, so M1 engine code is unchanged. Tests may use `any`.
+
+**TESTING_STRATEGY 10 (SEC-01..SEC-10), local:**
+
+| Check | Result | Where |
+|---|---|---|
+| SEC-01 instructions in OCR text | pass (M1) | `tests/golden/extractor.test.ts` |
+| SEC-02 `<script>`/HTML in OCR text renders as text; CSP intact | pass | `apps/web/src/security.test.tsx`; `e2e/csp.spec.ts`: whole parent workflow on the production build, 0 CSP violations |
+| SEC-03 PNG name, other bytes | pass (M4) | `tests/m4/limits-security.test.ts` |
+| SEC-04 upload over 8 MiB | API: pass (M4). S3 policy: template asserted; live check **deferred** | `tests/m4/limits-security.test.ts`, `tests/m2/template.test.ts` |
+| SEC-05 `/v1/admin/*` through CloudFront | function code: pass (unit-tested). Through a deployed distribution: **deferred** | `tests/m2/template.test.ts` |
+| SEC-06 admin route without SigV4 | no admin route exists in the API (endpoints 16–20 deferred, asserted). Live check **deferred** | `tests/m2/template.test.ts` |
+| SEC-07 guessing a verification id | pass (M4) | `tests/m4/limits-security.test.ts` |
+| SEC-08 no stack traces or internal names | pass (M4) | `tests/m4/limits-security.test.ts` |
+| SEC-09 markup or a spreadsheet formula in corpus fields renders as text | pass (order page and list) | `apps/web/src/security.test.tsx` |
+| SEC-10 dependency audit | `npm audit --omit=dev`: 0 vulnerabilities; `npm audit` (all): 0 | run 20 Dec 2026 |
+| No raw-HTML sink in the web source | pass (source scan) | `apps/web/src/security.test.tsx` |
+
+**M7 acceptance (TESTING_STRATEGY M7 row), local:**
+
+| Check | Result |
+|---|---|
+| Full e2e J-1..J-10 plus cross-cutting runs (errors, a11y, EN ⇄ HI, CSP) | 30/30 in Chrome (1.8 min) |
+| SEC-01..SEC-10 | local parts pass; the deployed parts of SEC-04/05/06 are deferred (table above) |
+| Totals | typecheck 0 errors; lint 0 problems; vitest 69 files, 1105 passed, 20 todo; initial JS 147.61 kB gzip (budget 150); corpus 2 orders, 0 errors |
+| `dev` integration smoke, budget and alarm verification, `prod` deploy and smoke | **DEFERRED / OUT OF SCOPE FOR THIS SUBMISSION** (submission scope decision). Not passed, not claimed |
+
 ## M6: evidence UI, i18n, accessibility (branch `m2-infra`, local only; 20 Dec 2026)
 
 Built on `m2-infra` after the submission scope decision. No AWS call, no deployment, no change to the engine, its rules, the API contract or the database schema. One dev dependency was added: `@axe-core/playwright` 4.14.1, which FRONTEND §9 names; it uses the installed Chrome.
