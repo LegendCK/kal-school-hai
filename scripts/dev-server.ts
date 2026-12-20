@@ -79,6 +79,13 @@ export async function startDevServer(opts: {
   const server = createServer(async (req, res) => {
     const requestId = randomUUID();
     let r: HttpResponse;
+    // Like the S3 bucket's CORS rule: the upload stand-in accepts cross-origin PUTs from local pages, so the web app
+    // works with plain `npm run dev:server` as well as with `dev:server:web`. Only `/local-uploads`, never `/v1`.
+    const cors = uploadCors(req.url, req.headers.origin);
+    if (cors && req.method === 'OPTIONS') {
+      res.writeHead(204, cors).end();
+      return;
+    }
     try {
       const url = new URL(req.url ?? '/', 'http://localhost');
       const body = await readBody(req).catch(() => 'too large' as const);
@@ -88,7 +95,7 @@ export async function startDevServer(opts: {
     } catch {
       r = errorResponse(500, 'INTERNAL', 'Something went wrong', requestId);
     }
-    res.writeHead(r.status, r.headers).end(r.body === null ? undefined : JSON.stringify(r.body));
+    res.writeHead(r.status, cors ? { ...r.headers, ...cors } : r.headers).end(r.body === null ? undefined : JSON.stringify(r.body));
   });
   await new Promise<void>((resolve) => server.listen(opts.port, '127.0.0.1', resolve));
   const port = (server.address() as { port: number }).port;
@@ -107,6 +114,23 @@ export async function startDevServer(opts: {
       await app.queue.idle();
       await reader.close?.();
     },
+  };
+}
+
+/** CORS headers for a `/local-uploads` request from a local http page; null for any other path or origin. */
+export function uploadCors(path: string | undefined, origin: string | undefined): Record<string, string> | null {
+  if (!path?.startsWith('/local-uploads/') || !origin) return null;
+  try {
+    if (localOrigin(origin) !== origin) return null;
+  } catch {
+    return null;
+  }
+  return {
+    'access-control-allow-origin': origin,
+    'access-control-allow-methods': 'PUT',
+    'access-control-allow-headers': 'content-type',
+    'access-control-max-age': '600',
+    vary: 'Origin',
   };
 }
 

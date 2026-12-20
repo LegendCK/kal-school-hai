@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { PageImageReader } from '@ksh/api';
-import { localOrigin, startDevServer } from '../../scripts/dev-server.js';
+import { localOrigin, startDevServer, uploadCors } from '../../scripts/dev-server.js';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const stub: PageImageReader = { async readPage(page) { return { page, widthPx: 1, heightPx: 1, lines: [] }; } };
@@ -37,6 +37,36 @@ describe('dev server upload origin', () => {
     } finally {
       await app.close();
     }
+  });
+
+  it('default: a local page on another port can PUT cross-origin (preflight and upload carry CORS headers)', async () => {
+    const app = await startDevServer({ root: ROOT, port: 0, env: { STAGE: 'dev' }, reader: stub, log: () => {} });
+    try {
+      const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
+      const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const t = (await (await fetch(`${base}/v1/uploads`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: body(bytes) })).json()) as { url: string };
+      const page = 'http://127.0.0.1:5173';
+      const pre = await fetch(t.url, { method: 'OPTIONS', headers: { origin: page, 'access-control-request-method': 'PUT', 'access-control-request-headers': 'content-type' } });
+      expect(pre.status).toBe(204);
+      expect(pre.headers.get('access-control-allow-origin')).toBe(page);
+      expect(pre.headers.get('access-control-allow-methods')).toBe('PUT');
+      expect(pre.headers.get('access-control-allow-headers')).toBe('content-type');
+      const put = await fetch(t.url, { method: 'PUT', headers: { origin: page, 'content-type': 'image/png' }, body: bytes });
+      expect(put.status).toBe(204);
+      expect(put.headers.get('access-control-allow-origin')).toBe(page);
+      // The API itself gets no CORS headers: the web app reaches /v1 same-origin through the Vite proxy.
+      const health = await fetch(`${base}/v1/health`, { headers: { origin: page } });
+      expect(health.headers.get('access-control-allow-origin')).toBeNull();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('upload CORS: only /local-uploads, only local http origins', () => {
+    expect(uploadCors('/local-uploads/upl_x/original', 'http://localhost:5173')?.['access-control-allow-origin']).toBe('http://localhost:5173');
+    expect(uploadCors('/v1/uploads', 'http://127.0.0.1:5173')).toBeNull();
+    expect(uploadCors('/local-uploads/upl_x/original', undefined)).toBeNull();
+    for (const o of ['http://example.com', 'https://127.0.0.1:5173', 'http://192.168.1.5:5173', 'null']) expect(uploadCors('/local-uploads/upl_x/original', o)).toBeNull();
   });
 
   it.each(['https://127.0.0.1:5173', 'http://192.168.1.5:5173', 'http://example.com', 'http://127.0.0.1:5173/app', 'not a url'])('refuses %s before starting', async (origin) => {
