@@ -29,6 +29,26 @@ export function sharedIsPure(): Plugin {
   };
 }
 
+/** A local http origin (127.0.0.1 or localhost), without a path; anything else is refused. */
+function localOnly(value: string, name: string): string {
+  const u = new URL(value);
+  if (u.protocol !== 'http:' || (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost')) throw new Error(`${name} must be a local http address, got ${value}`);
+  return u.origin;
+}
+
+/**
+ * The deployed Content-Security-Policy (template.yaml SecurityHeadersPolicy), for the local production preview. The
+ * only difference is the one upload origin in `connect-src`: deployed, the browser PUTs to the S3 bucket; locally, to
+ * the dev server's `/local-uploads` stand-in (KSH_UPLOAD_ORIGIN, default the dev server, a local address only). A
+ * test keeps the two in step (tests/m7/csp.test.ts).
+ */
+export function localCsp(env: Record<string, string | undefined> = process.env): string {
+  const upload = localOnly(env.KSH_UPLOAD_ORIGIN ?? DEFAULT_API_TARGET, 'KSH_UPLOAD_ORIGIN');
+  return `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' ${upload}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`;
+}
+
+const proxy = () => ({ '/v1': { target: apiTarget(), changeOrigin: false }, '/local-uploads': { target: apiTarget(), changeOrigin: false } });
+
 export default defineConfig({
   plugins: [react(), tailwindcss(), sharedIsPure()],
   server: {
@@ -36,7 +56,21 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     // `/local-uploads` is the local backend's stand-in for the S3 presigned upload (`npm run dev:server:web`).
-    proxy: { '/v1': { target: apiTarget(), changeOrigin: false }, '/local-uploads': { target: apiTarget(), changeOrigin: false } },
+    proxy: proxy(),
+  },
+  // `npm run preview -w @ksh/web`: the production build behind the deployed security headers (M7, SEC-02).
+  preview: {
+    host: '127.0.0.1',
+    port: 4173,
+    strictPort: true,
+    proxy: proxy(),
+    headers: {
+      'Content-Security-Policy': localCsp(),
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
+    },
   },
   build: { outDir: 'dist', sourcemap: false },
 });

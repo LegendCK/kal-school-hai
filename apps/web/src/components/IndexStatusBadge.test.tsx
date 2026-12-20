@@ -1,6 +1,6 @@
 // M5 slice 3: IndexStatusBadge in the header, fed by the index-status endpoint (FRONTEND 2, 5, 10.5).
 import { randomUUID } from 'node:crypto';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { cleanup, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FetchLike } from '../api/client.js';
 import en from '../locales/en/common.json';

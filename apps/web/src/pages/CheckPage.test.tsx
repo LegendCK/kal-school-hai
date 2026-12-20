@@ -436,7 +436,7 @@ describe('try a sample (FRONTEND 4.2, 12 "Samples")', () => {
     await userEvent.click(screen.getAllByRole('button', { name: new RegExp(`^${sampleCopy.run}: `) })[0]!);
     expect((await screen.findByRole('alert')).textContent).toContain(sampleCopy.loadFailed);
     cleanup();
-    const paused: FetchLike = async (input, init) => {
+    const paused: FetchLike = async (input) => {
       const path = new URL(input, 'http://127.0.0.1').pathname;
       if (path.startsWith('/samples/')) return new Response(new Uint8Array(readFileSync(join(ROOT, 'apps/web/public', path))), { status: 200 });
       return new Response(JSON.stringify({ error: { code: 'SERVICE_PAUSED', message: 'x', requestId: 'r' } }), { status: 503 });

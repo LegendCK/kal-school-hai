@@ -18,7 +18,10 @@ for (const f of [...initial]) {
   const queue = [f];
   while (queue.length) {
     const code = read(queue.pop()).toString('utf8');
-    for (const m of code.matchAll(/(?:from|import)\s*["']\.\/([^"']+\.m?js)["']/g)) if (!initial.has(m[1])) initial.add(m[1]), queue.push(m[1]);
+    for (const m of code.matchAll(/(?:from|import)\s*["']\.\/([^"']+\.m?js)["']/g)) if (!initial.has(m[1])) {
+      initial.add(m[1]);
+      queue.push(m[1]);
+    }
   }
 }
 

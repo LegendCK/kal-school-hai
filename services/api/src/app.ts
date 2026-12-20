@@ -28,7 +28,7 @@ import type { FlagsSource } from './flags.js';
 import { errorResponse, json, type HttpResponse } from './handlers/http.js';
 import { health } from './handlers/health.js';
 import { addCorrection, assistedResult, provenanceView } from './pipeline/review.js';
-import { loadIndex, ocrKeyFor, type PipelineDeps, type StoredDocument } from './pipeline/worker.js';
+import { loadIndex, type PipelineDeps, type StoredDocument } from './pipeline/worker.js';
 
 type ErrorCode = (typeof ERROR_CODES)[number];
 

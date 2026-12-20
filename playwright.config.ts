@@ -36,6 +36,17 @@ export default defineConfig({
       stderr: 'pipe',
     },
     {
+      // M7 (SEC-02): the production build served by `vite preview` with the deployed CSP; e2e/csp.spec.ts runs on it.
+      command: 'npm run build:web && npm run preview -w @ksh/web',
+      url: 'http://127.0.0.1:4173',
+      reuseExistingServer: false,
+      timeout: 240_000,
+      // The e2e backend points upload URLs at the dev web origin (dev:server:web), so the preview CSP allows that one.
+      env: { ...NO_AWS, KSH_UPLOAD_ORIGIN: 'http://127.0.0.1:5173' },
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
+    {
       command: 'npm run dev:web',
       url: 'http://127.0.0.1:5173',
       reuseExistingServer: false,
