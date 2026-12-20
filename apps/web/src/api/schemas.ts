@@ -38,6 +38,10 @@ export const Verification = z.object({
   status: ProcessingStatus,
   failure: Failure.nullable().optional(),
   query: Query,
+  /** Document summary (API 3.5). Loose: only display fields are read, and a missing summary hides nothing else. */
+  document: z.object({ sha256: z.string().optional(), mimeType: z.string().optional(), pages: z.number().optional() }).loose().nullable().optional(),
+  /** What was read. Validated on its own when shown (ReadSummary), so a malformed extraction never hides the result. */
+  extraction: z.unknown().optional(),
   result: VerificationResult.nullable().optional(),
   engineVersion: z.string(),
   createdAt: z.string(),
@@ -45,3 +49,50 @@ export const Verification = z.object({
   expiresAt: z.string(),
 });
 export type Verification = z.infer<typeof Verification>;
+
+// ---- official orders (API 4.1, OrderPublic). Loose objects with only the fields the pages display; a field a page
+// needs and does not get is shown as "not stated", never guessed. ----
+
+const TimeConstraintView = z.object({ op: z.string(), time: z.string() });
+export const ClauseView = z
+  .object({
+    clauseId: z.string(),
+    instructionType: z.string(),
+    classRange: z.object({ lo: z.number().int(), hi: z.number().int() }),
+    schoolCategories: z.array(z.string()),
+    schoolScopeWording: z.string().nullable().optional(),
+    effectiveFrom: z.string().nullable(),
+    effectiveFromStatus: z.string(),
+    effectiveTo: z.string().nullable(),
+    effectiveToStatus: z.string(),
+    schoolStart: TimeConstraintView.nullable(),
+    schoolEnd: TimeConstraintView.nullable(),
+    exceptions: z.array(z.object({ text: z.string().optional() }).loose()).optional(),
+  })
+  .loose();
+export type ClauseView = z.infer<typeof ClauseView>;
+
+export const OrderPublic = z
+  .object({
+    orderId: z.string(),
+    titleEn: z.string(),
+    synthetic: z.boolean().optional(),
+    issuer: z.object({ authorityId: z.string() }).loose(),
+    orderNumber: z.string().nullable(),
+    orderNumberStatus: z.string(),
+    orderNumberPartial: z.string().nullable().optional(),
+    issueDate: z.string(),
+    clauses: z.array(ClauseView),
+    relations: z.array(z.object({ type: z.string(), targetOrderId: z.string(), basis: z.string() }).loose()),
+    sources: z.array(z.object({ sourceId: z.string(), kind: z.string(), pageUrl: z.string(), retrievedAt: z.string().nullable(), lastObservedOnOfficialSiteAt: z.string().nullable().optional() }).loose()),
+    verdictEligible: z.boolean().optional(),
+  })
+  .loose();
+export type OrderPublic = z.infer<typeof OrderPublic>;
+
+export const OrdersList = z.object({
+  districtCode: z.string(),
+  orders: z.array(OrderPublic),
+  knownLeads: z.array(OrderPublic),
+});
+export type OrdersList = z.infer<typeof OrdersList>;

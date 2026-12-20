@@ -10,7 +10,8 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
 import { AppProviders } from '../App.js';
 import { createApiClient, type FetchLike } from '../api/client.js';
 import { createI18n } from '../i18n.js';
-import en from '../locales/en/common.json';
+import common from '../locales/en/common.json';
+import pageCopy from '../locales/en/result.json';
 import { POLL_TIMING, keepNewer, nextPollDelay, type PollTiming } from '../lib/polling.js';
 import { ApiError } from '../api/client.js';
 import { ResultPage } from './ResultPage.js';
@@ -19,6 +20,8 @@ import { FORBIDDEN } from '../../../../tests/lint/forbidden.js';
 import { setup } from '../../../../tests/m4/helpers.js';
 
 afterEach(cleanup);
+
+const en = { ...common, ...pageCopy };
 
 const ID = 'ver_' + 'A'.repeat(22);
 const STAGE: Record<string, number> = { QUEUED: 0, OCR_RUNNING: 1, EXTRACTING: 2, VERIFYING: 3, COMPLETE: 4 };
@@ -170,7 +173,7 @@ describe('progress page (J-3)', () => {
     expect((steps()[1]!).getAttribute('aria-current')).toBe('step');
     await waitFor(() => expect((liveStatus()).textContent).toContain(en.status.VERIFYING));
     expect(steps().map((li) => li.getAttribute('data-state'))).toEqual(['done', 'done', 'done', 'current']);
-    expect(screen.queryByTestId('result-ready')).toBeNull();
+    expect(screen.queryByTestId('result-view')).toBeNull();
   });
 
   it('shows "Still working…" after the documented wait while the check is not finished', async () => {
@@ -193,9 +196,8 @@ describe('progress page (J-3)', () => {
     renderProgress(s.fetch);
     await waitFor(() => expect((liveStatus()).textContent).toContain(en.status.VERIFYING));
     expect(s.calls.some((c) => !c.path.endsWith('/status'))).toBe(false);
-    const ready = await screen.findByTestId('result-ready');
-    expect((ready).getAttribute('data-verification-id')).toBe(ID);
-    expect((ready).textContent).toContain(en.progress.ready);
+    const view = await screen.findByTestId('result-view');
+    expect(within(view).getByTestId('verdict-banner').getAttribute('data-verdict')).toBe(done.result.verdict);
     const after = s.statusCalls();
     await sleep(150);
     expect(s.statusCalls()).toBe(after);
@@ -211,7 +213,7 @@ describe('progress page (J-3)', () => {
       return res(r.status, r.body === null ? null : { ...(r.body as object), verificationId: ID });
     };
     renderProgress(fetch);
-    expect(await screen.findByTestId('result-ready')).toBeTruthy();
+    expect(await screen.findByTestId('result-view')).toBeTruthy();
   });
 
   it.each([

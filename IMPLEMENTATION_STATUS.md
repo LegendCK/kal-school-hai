@@ -119,6 +119,31 @@ Scope (ROADMAP §3 M5 row, §3.1 step 5): Vite app, routes, upload page with in-
   - **"Try a sample": required and not built.** FRONTEND 4.2 and the fixture display rules (second section 12, "Samples") ask for it. TESTING J-4, J-5 and J-7 use samples, and those journeys are in the M5 exit (ROADMAP M5 row). It needs the `fixture` OCR path on the dev server, so it has to be planned before the slice 8 e2e run. It is not part of this slice.
   - **"Recent checks": optional and not built.** It appears only in FRONTEND 6 (client state, persistence: "convenience only"). It is not in the ROADMAP M5 deliverables or exit, and no J-journey uses it, so it is not treated as required for M5.
   - The result view (verdicts, reasons, warnings) is slice 6.
+
+### Slice 6: result page (20 Dec 2026)
+
+- **Result view** (`components/result/`), shown on `/check/:id` once the status is `COMPLETE` and the full resource has loaded. Slice 5's polling is unchanged and still stops at the terminal status. The sections follow FRONTEND 4.3:
+  - verdict banner (icon, title, meaning, "what this does not mean"; `CONFLICT` adds "Differs on: …");
+  - reasons in plain words;
+  - selection;
+  - comparison table for `CONFLICT` ("Your circular says / Official order says", each row marked "Differs" in text, plus a dashed border);
+  - saved order cards by role: compared-with (`MATCH`, `CONFLICT`, `NOT_APPLICABLE`, which shows what the order covers), older and newer (`SUPERSEDED`, with the relation basis), look-alike (`UNVERIFIED`);
+  - applicable orders, with "We do not rank orders" and the operating-status sentence;
+  - what we read, with quote and confidence text; unread fields are "not found in your document"; ambiguous fields show no value;
+  - warnings, always including the school-notice line, plus exceptions "as written" and the index snapshot date with "Saved copies can be out of date";
+  - delete, and "Start a new check".
+- **Never presented as verified:** only `MATCH` says the read values agree with an order. `REVIEW_REQUIRED` gets retake tips and "Upload again". A `COMPLETE` resource with no result, or with an unknown verdict, is a bad response, never a verdict.
+- **Data:** the full resource schema gained loose `document` and `extraction`. The extraction is validated separately, so a malformed one hides only "What we read". Order cards use the existing `GET /v1/districts/{d}/orders` (new `api/orders.ts`, loose `OrderPublic` view schema). No backend change.
+- **Copy:** result, order, progress and privacy strings moved to `locales/en/result.json`, loaded with the result and orders pages. Initial JS went down (146.93 → 146.55 kB). `tests/web/copy-and-verdicts.test.ts` applies every wording rule to both files.
+- **Deviations (FRONTEND as-built note):** no "Change" link (uploads are single-use). Quote popovers, rule trace and saved-copy links are M6 (evidence panel). Confidence is shown as text.
+- **Tests:** `components/result/ResultView.test.tsx`, 15 tests:
+  - formatting: `AFTER` versus `AT_OR_AFTER`; "10:00 to 14:00"; malformed values show "could not be shown";
+  - `MATCH`, `CONFLICT`, `UNVERIFIED` and `REVIEW_REQUIRED` from the real engine through the local backend;
+  - `SUPERSEDED` and `NOT_APPLICABLE` from a real result with only the verdict fields changed, because the saved corpus has no successor relation or out-of-scope order;
+  - malformed extraction; missing result or unknown verdict; orders unavailable (with retry); order missing from the list; full-resource network failure (with retry); expired between status and resource; navigation.
+  - Every verdict test checks the standing statements, the forbidden wording and that there is no share action.
+  - `ResultPage.test.tsx` now asserts the real result view on completion.
+- **Run (Node v26.15.1):** typecheck 0 errors; `npx vitest run` 46 files, 861 passed, 20 todo, 0 failed; `check:web-bundle` 146.55 kB (Vite 147.94 kB); result page chunk 9.67 kB gzip.
 ---
 
 ## M4: local backend (branch `m4-backend`, from M3 closeout `8b34843`; accepted and merged into `main`)

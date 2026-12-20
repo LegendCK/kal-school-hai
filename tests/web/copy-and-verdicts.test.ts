@@ -8,12 +8,20 @@ import { FORBIDDEN } from '../lint/forbidden.js';
 import { ROOT } from '../helpers.js';
 
 const en = JSON.parse(readFileSync(join(ROOT, 'apps/web/src/locales/en/common.json'), 'utf8')) as Record<string, any>;
+// Page copy loaded with the result and saved-orders pages (lib/lazy-copy.ts); the same rules apply to it.
+const pageCopy = JSON.parse(readFileSync(join(ROOT, 'apps/web/src/locales/en/result.json'), 'utf8')) as Record<string, any>;
 
 function leaves(v: unknown, prefix = ''): [string, string][] {
   if (typeof v === 'string') return [[prefix, v]];
   return Object.entries(v as Record<string, unknown>).flatMap(([k, x]) => leaves(x, prefix ? `${prefix}.${k}` : k));
 }
-const strings = leaves(en);
+const strings = [...leaves(en), ...leaves(pageCopy)];
+
+describe('page copy bundles', () => {
+  it('never redefine a key of the always-loaded copy', () => {
+    for (const k of Object.keys(pageCopy)) expect(en, k).not.toHaveProperty(k);
+  });
+});
 const get = (key: string) => key.split('.').reduce<any>((o, k) => o?.[k], en);
 
 describe('English copy completeness (FRONTEND 7)', () => {

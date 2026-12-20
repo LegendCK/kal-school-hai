@@ -84,6 +84,13 @@ Polling: `useQuery` on `/status`: 1.5 s interval for the first 20 s then 3 s; st
 
 Skeletons per section while loading; on `404` (expired): EmptyState "This result has expired or was deleted".
 
+**As built (M5 slice 6):**
+- Order of sections: verdict banner; "Why" (reason codes in plain words, plus retake tips and "Upload again" for `REVIEW_REQUIRED`); selection; comparison table (`CONFLICT`); saved order cards by role; applicable orders; what we read; warnings with the index snapshot date. The four uncertain or non-confirming verdicts say that no read value is confirmed. Only `MATCH` drops that note.
+- Order cards come from `GET /v1/districts/{d}/orders` (API 4.1), one request per district, and an order the list lacks is shown as "not available". The cards follow the 12 display rules: operator words for times; four distinct date labels; "not stated in the order" for a missing end date; exceptions shown as written; a "Synthetic test order" label for `synthetic` orders.
+- The "Change" link (item 2) is not built: it would re-run with the same upload, and uploads are single-use (API 3.3). "Start a new check" is offered instead.
+- Deferred to M6 with the evidence panel: quote-chip popovers, `HowWeDecided` (rule trace) and "View our saved copy" (presigned file). Confidence shows as text ("Reading confidence 78%"), not dots.
+- The result, order, progress and privacy copy loads with the page (`locales/en/result.json`, merged into `common` by `lib/lazy-copy.ts`), to keep the initial JS budget.
+
 **Assisted review (BACKEND 6.11):** the correction UI (`POST …/corrections`, `GET …/review`) is **M6**, with the evidence panel and order detail (owner decision, 19 Dec 2026). The M5 result page shows `REVIEW_REQUIRED` from `result` only: the specific reasons in plain words, the fields actually read, unread fields as "not found in your document", and no value presented as confirmed. M5 never renders `review.assistedResult`.
 
 ### 4.4 Orders `/orders` and `/orders/:orderId`

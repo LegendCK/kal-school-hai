@@ -1,6 +1,6 @@
 // M5 slice 5: progress page, journey J-3 (FRONTEND 2, 4.3; API_SPECIFICATION 3.4-3.6). `/check/:verificationId`
 // shows the processing view and then the result on the same URL; the URL is the source of truth. The result view
-// itself is slice 6: once the status is COMPLETE this page loads the full resource and shows a short "ready" panel.
+// (slice 6, components/result/ResultView) is shown once the status is COMPLETE and the full resource has loaded.
 //
 // Polling: only GET .../status, through TanStack Query (one query per id, so there is never more than one request
 // in flight). Intervals and stop rules are in lib/polling.ts. Nothing here ever creates, re-creates or re-uploads
@@ -15,6 +15,8 @@ import type { VerificationStatus } from '../api/schemas.js';
 import { verificationApi } from '../api/verifications.js';
 import { PrivacyActions } from '../components/PrivacyActions.js';
 import { ProcessingTimeline } from '../components/ProcessingTimeline.js';
+import { ResultView } from '../components/result/ResultView.js';
+import { useResultCopy } from '../lib/lazy-copy.js';
 import { POLL_TIMING, isGone, isPermanent, isTerminal, keepNewer, nextPollDelay, resultKey, statusKey, type PollTiming } from '../lib/polling.js';
 
 export interface ResultPageServices {
@@ -27,6 +29,7 @@ const linkButton = 'inline-flex min-h-12 items-center justify-center rounded-lg 
 const quietButton = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-hairline px-4';
 
 export function ResultPage({ services = {} }: { services?: ResultPageServices }) {
+  useResultCopy();
   const { t } = useTranslation();
   const id = useParams().verificationId ?? '';
   const client = useApiClient();
@@ -174,40 +177,43 @@ function NewCheckLinks() {
   );
 }
 
-/** Loaded once the status is COMPLETE. Slice 6 replaces the panel with the result view (verdict, reasons, warnings). */
+/** Loaded once the status is COMPLETE: the full resource, then the result view. */
 function ResultReady({ id }: { id: string }) {
   const { t } = useTranslation();
   const api = verificationApi(useApiClient());
-  const result = useQuery({ queryKey: resultKey(id), queryFn: ({ signal }) => api.verification(id, { signal }), retry: false, refetchOnWindowFocus: false, staleTime: Infinity });
-  if (result.isPending) {
+  const verification = useQuery({ queryKey: resultKey(id), queryFn: ({ signal }) => api.verification(id, { signal }), retry: false, refetchOnWindowFocus: false, staleTime: Infinity });
+  if (verification.isPending) {
     return (
       <p role="status" aria-busy="true" className="text-muted">
         {t('progress.loadingResult')}
       </p>
     );
   }
-  if (result.isError) {
+  if (verification.isError) {
     return (
       <Panel>
-        <p role="alert">{t(result.error instanceof ApiError ? result.error.messageKey : 'error.INTERNAL')}</p>
-        {isGone(result.error) ? (
+        <p role="alert">{t(verification.error instanceof ApiError ? verification.error.messageKey : 'error.INTERNAL')}</p>
+        {isGone(verification.error) ? (
           <NewCheckLinks />
         ) : (
-          <button type="button" onClick={() => void result.refetch()} className={`mt-3 ${quietButton}`}>
+          <button type="button" onClick={() => void verification.refetch()} className={`mt-3 ${quietButton}`}>
             {t('check.tryAgain')}
           </button>
         )}
       </Panel>
     );
   }
-  return (
-    <Panel>
-      <div data-testid="result-ready" data-verification-id={result.data.verificationId}>
-        <p role="status" className="font-semibold">
-          {t('progress.ready')}
-        </p>
-        <p className="mt-1 text-muted">{t('progress.resultPending')}</p>
-      </div>
-    </Panel>
-  );
+  const v = verification.data;
+  // The status said COMPLETE; a resource without a result (or not COMPLETE) is a bad response, never a verdict.
+  if (v.status !== 'COMPLETE' || !v.result) {
+    return (
+      <Panel>
+        <p role="alert">{t('error.BAD_RESPONSE')}</p>
+        <button type="button" onClick={() => void verification.refetch()} className={`mt-3 ${quietButton}`}>
+          {t('check.tryAgain')}
+        </button>
+      </Panel>
+    );
+  }
+  return <ResultView verification={v} result={v.result} />;
 }
