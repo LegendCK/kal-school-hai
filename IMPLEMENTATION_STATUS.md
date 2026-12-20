@@ -2,16 +2,61 @@
 
 What has actually been run, with its output. A check is marked done only when a command in this file shows it passing. Specs describing a check do not count.
 
-Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** local tool verification · **(3)** actual AWS deployment. **Everything below is tier 2 or lower. Nothing has been deployed.** The only AWS API calls so far were four read-only environment checks run at the owner's request on 19 Dec 2026, before the local-only rule (listed under *Preparation*). Since then the project is **local-only**: agents make no AWS calls, and the owner runs every live operation.
+Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** local tool verification · **(3)** actual AWS deployment. **Nothing has been deployed: no Lambda function, API, CloudFront distribution or CloudFormation stack exists in AWS.** Under the owner's final instruction of 20 Dec 2026, a small set of AWS **data** resources (one S3 bucket, three DynamoDB tables, two SSM parameters, one IAM role) was created for Mode B and is used by the locally running app. Results against those real services are recorded separately from local and mocked results (see *Mode B* below). Earlier AWS calls: four read-only checks on 19 Dec 2026 (*Preparation*) and two failed CloudFormation attempts on 20 Dec 2026 that left nothing behind (*Mode B*).
 
 ---
 
 ## Submission scope decision (owner, 20 Dec 2026): local-first; M2-live DEFERRED / OUT OF SCOPE FOR THIS SUBMISSION
 
+> **Later the same day the owner partly superseded this decision:** Mode B (next section) created the listed AWS data resources and uses them from the locally running app. The deployment parts below still stand: nothing is deployed.
+
 - **AWS deployment is stopped for this submission.** M2-live and every check that needs a deployed stack (AWS-01..AWS-12, PRE-08, PRE-09, P-10 on `dev`, the dev/prod smoke, budget and alarm checks, the CloudFront recording) are **DEFERRED / OUT OF SCOPE FOR THIS SUBMISSION**. None of them is passed, and none is claimed.
 - **No further AWS actions:** no Support cases or emails, no Service Quotas requests, no change sets or deployments, no AWS resources created, changed or deleted, no live scripts (deployment, corpus publishing, budget), no account upgrade or paid support plan.
 - **M2 work is kept intact but unused:** the AWS adapters, `template.yaml`, IAM, scripts, `docs/M2_RUNBOOK.md` and the `AWS_SAM_LOCAL` guard stay as built and tested. The default adapter stays `memory`; the local execution path (dev server, web app, Tesseract.js, local corpus) has no AWS dependency.
 - **Remaining work is local:** M6 (evidence UI, i18n, accessibility), the local parts of M7 (hardening, full local e2e, security tests) and M8 (submission documents), then a final local acceptance pass. The demo is recorded from the local app, not from a deployed URL.
+
+---
+
+## Mode B: local functions with the real S3, DynamoDB and SSM (branch `m2-infra`; owner's final instruction, 20 Dec 2026)
+
+Commits `0233619` (Mode B adapters and guards), `8fb64f6` (Windows scripts, integration check), `6464f37` (browser journeys on Mode B), `b44c70c` (privacy copy), `53efd52` (demo reset). The owner's earlier scope decision below (no AWS resources) is superseded by this instruction for the data services only. Deployment stays out of scope.
+
+**What Mode B is.** `ADAPTERS=sam-aws-data`. The public API and process Lambda handlers run under AWS SAM CLI in Docker on this computer (`sam local start-api` on 127.0.0.1:3000, `sam local start-lambda` on 127.0.0.1:3001). They use the real S3, DynamoDB and SSM in ap-south-1 with the temporary credentials of the role `ksh-localdev-app`. OCR is Tesseract.js (eng+hin) inside the local container. Design and audit: [docs/M2_HYBRID_PLAN.md](docs/M2_HYBRID_PLAN.md).
+
+**Security requirements 1–15** (`services/api/src/config.ts`, `sam-aws-data.ts`, `adapters/aws/clients.ts`, `wiring.ts`; tests in `tests/modeb/`):
+- Mode B is refused in a deployed Lambda (`AWS_EXECUTION_ENV` without `AWS_SAM_LOCAL`), and on the host without `KSH_ALLOW_AWS_DATA=1`. It is never combined with `KSH_ALLOW_LIVE_AWS=1`.
+- It requires the expected 12-digit account, Region `ap-south-1`, the role name, `AWS_EC2_METADATA_DISABLED=true` and a local Lambda endpoint (127.0.0.1, localhost or host.docker.internal only).
+- Before any client exists, STS must confirm the account and the role ARN, and the local Lambda endpoint must answer. A mismatch stops the start.
+- Credentials come from the environment only and must carry a session token. There is no profile, SSO, process or metadata provider.
+- Each client is pinned by middleware to its own service host in the Region. The Lambda client is pinned to the local endpoint and has no path to the AWS Lambda endpoint.
+- Error messages never include credential values. The scripts print the account masked (`0339****6293`) and never print the secret.
+- The `AWS_SAM_LOCAL` guard for Mode C is unchanged. Mode A and Mode C behave as before.
+
+**AWS resources created (ap-south-1, owner-authorised list only):**
+
+| Resource | Name | Settings |
+|---|---|---|
+| S3 bucket | `ksh-localdev-data-<account>-ap-south-1` | private (all four public-access blocks, bucket-owner-enforced), SSE-S3, TLS-only policy, lifecycle (`uploads/` 1 day, `ocr/` 7 days, incomplete multipart 1 day), CORS POST from 127.0.0.1:5173, localhost:5173, 127.0.0.1:4173 |
+| DynamoDB | `ksh-localdev-orders` (gsi1), `ksh-localdev-verifications`, `ksh-localdev-ops` | on-demand; TTL `expiresAt` on verifications and ops; no PITR, no streams, no global tables |
+| SSM | `/ksh/localdev/flags` (String, Standard), `/ksh/localdev/ip-hash-secret` (SecureString, AWS-managed `aws/ssm` key) | no paid KMS key, no advanced tier |
+| IAM role | `ksh-localdev-app`, inline policy `ksh-localdev-app-data` | trust: only the developer's own role; 1-hour sessions. Allow: only the data actions of the application template on these names, with the same key-prefix conditions. Explicit deny: `lambda:*`, `iam:*`, `cloudformation:*` (`infra/local-data/app-role-policy.json`) |
+| Profile | `ksh-localdev` in the developer's own `~/.aws/config` | `role_arn` + `source_profile`; no stored keys |
+
+Created by `npm run aws:setup` with direct API calls. Two `create-stack` attempts (CloudFormation) failed first: with the `aws login` session, CloudFormation's own calls were refused ("The security token included in the request is invalid"). The stack rolled back and was deleted, and nothing was left behind (checked). The saved orders were published with `corpus:publish --include-demo`: 2 saved orders and 2 SYNTHETIC demo orders, 13 items.
+
+**Results against the real AWS data services** (tier 3 for the data services, functions local; not a deployment test):
+
+| Check | Command | Result |
+|---|---|---|
+| Integration pass: SSM flags read; SecureString decrypted (value not shown); another parameter denied; DynamoDB ticket put, get, single use and delete; gsi1 district query (4 orders) and get by id; S3 put, get, delete; unsigned GET 403; presigned POST with a wrong content type 403; local Lambda Event invoke 202; workflow Sample 2 → CONFLICT read back with OCR output, evidence and order; Sample 7 → REVIEW_REQUIRED, typed date → assisted MATCH with the original kept; unsupported bytes → 415; cleanup | `npm run aws:check` | **12 passed, 0 failed** (20 Dec 2026) |
+| Parent journeys J-1..J-10, about/privacy, EN ⇄ HI in Chrome against Mode B; teardown deletes the checks created | `npm run test:e2e:modeb` | **18 passed** (3.3 min); teardown: 11 checks found, 11 deleted |
+| Demo reset | `npm run aws:reset` | 36 records, 4 counters, 4 upload objects deleted; flags restored; republish planned 0 writes |
+
+**Finding, fixed (`8fb64f6`).** The first integration pass gave REVIEW_REQUIRED for Sample 2 and NOT_READY for Sample 7. The process container ran the template's `arm64` image under QEMU emulation on the x86_64 host, and Tesseract's WASM failed to decode PNGs there ("libpng error: bad adaptive filter value"). The bytes in S3 were intact: the API checks their SHA-256. `aws:start` now passes `LambdaArchitecture=<Docker host architecture>` to `sam build` and `sam local`. The template default (`arm64`) for AWS is unchanged.
+
+**Local and mocked results for Mode B** (tier 2): `tests/modeb/` covers the configuration matrix, host pins via a capture middleware, temporary credentials, the STS and endpoint start check, the template's declared variables, the role policy, the setup, start and reset scripts, and the e2e teardown. All clients there are mocked.
+
+**Not done, by instruction:** no deployed Lambda, no Lambda invocation in AWS, no API Gateway, no CloudFront, no stack. M2-live, AWS-01..AWS-12, PRE-08/PRE-09, the `dev`/`prod` smoke, budget and alarm checks remain **DEFERRED / OUT OF SCOPE FOR THIS SUBMISSION**.
 
 ---
 

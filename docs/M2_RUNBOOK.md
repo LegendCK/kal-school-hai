@@ -2,6 +2,9 @@
 
 Status on 20 Dec 2026: **M2-local complete. M2-live DEFERRED / OUT OF SCOPE FOR THIS SUBMISSION (owner decision): nothing in parts 4–6 is to be run for the submission.** Nothing in this repository has been deployed, and no AWS resource exists for it. Every command in parts 4–6 contacts the live AWS account. Run one only after you have approved that specific step; approving one step does not approve the next.
 
+
+**Mode B (added 20 Dec 2026).** The submission runs the Lambda handlers locally under SAM with the real S3, DynamoDB and SSM data resources (`npm run aws:setup`, `aws:start`, `aws:check`, `aws:stop`, `aws:reset`; `scripts/sam-aws-data/`). That is not a deployment: parts 4–6 below are still not run. See [M2_HYBRID_PLAN.md](M2_HYBRID_PLAN.md) and the Mode B record in IMPLEMENTATION_STATUS.md.
+
 ## 1. Local setup (no AWS account needed)
 
 | Tool | Version used | Notes |
