@@ -15,6 +15,32 @@ Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** 
 
 ---
 
+## M6: evidence UI, i18n, accessibility (branch `m2-infra`, local only; 20 Dec 2026)
+
+Built on `m2-infra` after the submission scope decision. No AWS call, no deployment, no change to the engine, its rules, the API contract or the database schema. One dev dependency was added: `@axe-core/playwright` 4.14.1, which FRONTEND §9 names; it uses the installed Chrome.
+
+| Slice | Commit | What |
+|---|---|---|
+| 1 | `0036f9b` | Two **SYNTHETIC** demo orders (`corpus/demo`, `syn-` ids, never eligible on prod), loaded by the local dev server unless `--no-demo-orders` is given. Four new labelled samples: SUPERSEDED (synthetic), NOT_APPLICABLE (Fixture B, Class 10), REVIEW_REQUIRED with a missing date (assisted entry gives an assisted MATCH), and REVIEW_REQUIRED from a blurred photo. Real-OCR verdicts pinned in `tests/m5/samples-ocr.test.ts` |
+| 2 | `6bace3b` | Evidence panel: "Where this comes from" on diff cells, "Sources we compared with", and the collapsed "How we decided" rule trace. `/orders/:orderId` shows relations both ways, a provenance card and per-field provenance; card titles link to it |
+| 3 | `fc43cff` | Assisted correction UI (BACKEND 6.11). It sends `{field, value}` only, says no one reviews the entry, and shows the assisted result as a second labelled banner; the OCR-only result is unchanged |
+| 4 | `a7d0ee0` | `/about` (method, six results, limits, `#ai` disclosure) and `/privacy` (retention, the local version described separately, deletion, logs, disclaimer) |
+| 5 | `7958a53` | Hindi copy for every string (**draft, native review pending**: `apps/web/src/locales/hi/REVIEW.md`) as a lazy chunk; header toggle, remembered choice, `<html lang>`. Hindi forbidden list `tests/lint/forbidden.hi.json` (pending review). Dev server `--rate-per-hour` (local only, default 10) |
+| 6 | `b0566cb` | axe gate on every route (EN/HI, 360 and 1280 px) and every verdict at 360 px, with no horizontal scrolling. Fixed the logo link name (WCAG 2.5.3) and a `<dl>` structure |
+
+**M6 acceptance (TESTING_STRATEGY M6 row), local:**
+
+| Check | Result |
+|---|---|
+| e2e J-6, J-8 (including assisted correction), J-9, J-10 | pass (`e2e/journeys.spec.ts`) |
+| Assisted-review UI component tests against `POST …/corrections`, `GET …/review` | pass (`AssistedReview.test.tsx`, real engine on the local backend) |
+| EN ⇄ HI run | pass (e2e "EN ⇄ HI") |
+| axe gate | pass: 0 serious/critical (`e2e/a11y.spec.ts`) |
+| Forbidden-claims lint, English and Hindi | pass (`tests/web/copy-hi.test.ts`, `tests/web/copy-and-verdicts.test.ts`, `tests/lint`) |
+| Totals after slice 6 | typecheck 0 errors; vitest 67 files, 1096 passed, 20 todo; e2e 29/29 in Chrome; initial JS 147.40 kB gzip (budget 150); corpus 2 orders, 0 errors |
+
+**Not done (needs a person):** native review of the Hindi copy and of the Hindi forbidden list; the manual screen-reader pass (TalkBack or NVDA). **Not built:** order revision history and a relation timeline graphic (cut order, ROADMAP 5.2); "Recent checks" in `localStorage` (FRONTEND 6, a convenience); `/about/aws` (needs a deployed stack).
+
 ## M2: infrastructure, M2-local only (branch `m2-infra`, from `m5-frontend` `c3744bb`; M2-local accepted by the owner, 20 Dec 2026; M2-live DEFERRED, NOT PASSED)
 
 **Owner direction (20 Dec 2026):** the target is **AWS local development only**. M2-local is built and validated with SAM CLI, Docker and local event fixtures, with no AWS credentials. **M2-live and every deployment-dependent check (AWS-01..AWS-12, PRE-08, P-10 on dev) are DEFERRED, not passed.** Deployment scripts may be written and tested with mocks but are never run. Deployment needs separate, explicit owner approval.
