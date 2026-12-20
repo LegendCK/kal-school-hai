@@ -136,6 +136,9 @@ describe('result view: verdicts from the real engine', () => {
     expect(matched.textContent).toContain('District Magistrate, Lucknow');
     expect(matched.textContent).toContain('classes begin after 09:30');
     expect(matched.textContent).not.toMatch(/\bat 09:30/);
+    // FX-T03: nowhere on the rendered result does the AFTER 09:30 constraint read as "at" or "from" 09:30.
+    expect(document.body.textContent).toContain('after 09:30');
+    expect(document.body.textContent).not.toMatch(/\b(at|from) 09:30/);
     expect(matched.textContent).toContain(en.order.endsNotStated);
     const link = within(matched).getAllByRole('link', { name: en.order.officialPage })[0]!;
     expect(link.getAttribute('target')).toBe('_blank');

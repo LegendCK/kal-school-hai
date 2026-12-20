@@ -1315,6 +1315,7 @@ components:
         status: { type: string, enum: [ACTIVE, WITHDRAWN] }
         evidenceTier: { type: string, enum: [ORIGINAL_FILE, OFFICIAL_LISTING, NEWS_ONLY] }
         verdictEligible: { type: boolean }
+        inForceToday: { type: boolean, description: 'Derived display flag (FX-H02, added 20 Dec 2026): ACTIVE and at least one clause whose stated validity (or the issue date, when no start is stated) includes today in IST. Supersession is not considered; see relations. Not stored.' }
         synthetic: { type: boolean }
         titleEn: { type: string }
         titleHi: { type: [string, 'null'] }

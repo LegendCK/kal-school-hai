@@ -6,7 +6,7 @@
  * and, locally only, the upload target that stands in for S3.
  */
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { DEFAULT_ENGINE_CONFIG, ENGINE_VERSION, findGoverningClauses } from '@ksh/engine';
+import { DEFAULT_ENGINE_CONFIG, ENGINE_VERSION, clauseInForce, findGoverningClauses } from '@ksh/engine';
 import {
   CorrectionRequest,
   CreateVerificationRequest,
@@ -371,6 +371,9 @@ export function createApp(deps: AppDeps) {
     return {
       ...rest,
       verdictEligible: s.verdictEligible,
+      // FX-H02: a derived display flag, computed per request from the stated (or issue-date) validity of the clauses on
+      // today's IST date. Supersession is not considered (relations are listed separately); the record is unchanged.
+      inForceToday: o.status === 'ACTIVE' && o.clauses.some((c) => clauseInForce(o, c, istDate(now()))),
       revision: s.revision,
       updatedAt: s.updatedAt,
       reviewed: true,

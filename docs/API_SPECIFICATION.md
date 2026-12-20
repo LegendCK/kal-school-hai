@@ -218,7 +218,7 @@ Errors: 400 for partial filters (e.g. `classLevel` without `date`) or invalid va
 
 ### 4.2 `GET /v1/orders/{orderId}` → `OrderPublic`
 
-Contains clauses, relations (with `basis`), sources (`SourcePublic`: URLs, `retrievedAt`, `sha256`, `hasSavedCopy`), `evidenceTier`, `verdictEligible`, `reviewed` boolean (reviewer names are not exposed). `404` if not found.
+Contains clauses, relations (with `basis`), sources (`SourcePublic`: URLs, `retrievedAt`, `sha256`, `hasSavedCopy`), `evidenceTier`, `verdictEligible`, `reviewed` boolean (reviewer names are not exposed), and `inForceToday` (added 20 Dec 2026 for TESTING FX-H02; additive): a derived display flag, true when the order is ACTIVE and at least one clause's stated validity (or the issue date when no start is stated) includes today in IST. It ignores supersession (see `relations`) and is never stored. `404` if not found.
 
 ### 4.3 `GET /v1/orders/{orderId}/history` → `{orderId, revisions: [{revision, updatedAt, contentHash, changeSummary}]}` newest first.
 

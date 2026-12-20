@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { OfficialOrder } from '@ksh/shared';
 import { createLocalApp, loadConfig, type PageImageReader } from '@ksh/api';
-import { A, A_ID, B, corpusOrders } from '../helpers.js';
+import { A, A_ID, B, B_ID, corpusOrders } from '../helpers.js';
 import { makePdf } from '../m3/helpers.js';
 import { NOW, ORDER_LINES, PERMIT, PNG, ordersRepo, scriptedReader, setup, sha } from './helpers.js';
 
@@ -323,6 +323,24 @@ describe('orders and index endpoints', () => {
     expect((await t.call('GET', `/v1/orders/${A_ID}/superseding`)).body).toEqual({ orderId: A_ID, successors: [] });
     expect((await t.call('GET', `/v1/orders/${A_ID}/sources/s1/file`)).status).toBe(404);
     expect((await t.call('GET', '/v1/orders/nope')).status).toBe(404);
+  });
+
+  it('FX-H02: GET /v1/orders/{B} on 2026-12-19 gives inForceToday=false, A gives true; the stored record is unchanged', async () => {
+    let clock = NOW.getTime(); // 2026-12-19 11:30 IST
+    const t = await setup({ now: () => new Date(clock) });
+    const before = JSON.stringify((await t.call('GET', `/v1/orders/${B_ID}/history`)).body);
+    const b = (await t.call('GET', `/v1/orders/${B_ID}`)).body;
+    expect(b).toMatchObject({ orderId: B_ID, inForceToday: false, revision: 1 });
+    expect((await t.call('GET', `/v1/orders/${A_ID}`)).body.inForceToday).toBe(true);
+    expect(JSON.stringify((await t.call('GET', `/v1/orders/${B_ID}/history`)).body)).toBe(before);
+    // Derived per request from the IST date: on 2023-01-05 B (2-10 Jan 2023) is in force and A (issued 2026) is not.
+    clock = new Date('2023-01-05T06:00:00.000Z').getTime();
+    expect((await t.call('GET', `/v1/orders/${B_ID}`)).body.inForceToday).toBe(true);
+    expect((await t.call('GET', `/v1/orders/${A_ID}`)).body.inForceToday).toBe(false);
+    // The list carries the same flag.
+    clock = NOW.getTime();
+    const list = (await t.call('GET', '/v1/districts/UP-LKO/orders')).body;
+    expect(Object.fromEntries(list.orders.map((o: { orderId: string; inForceToday: boolean }) => [o.orderId, o.inForceToday]))).toMatchObject({ [A_ID]: true, [B_ID]: false });
   });
 });
 
