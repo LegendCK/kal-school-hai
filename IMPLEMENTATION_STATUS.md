@@ -215,10 +215,20 @@ Scope (ROADMAP §3 M5 row, §3.1 step 5): Vite app, routes, upload page with in-
 - **Not included:** no AWS operation or paid service. No M6 feature: no evidence panel, order detail, Hindi, correction UI or language toggle.
 - **Still open:**
   - The keyboard-only J-2 → J-4 run (TESTING 10, cross-cutting) is not automated yet. It is not in the M5 exit row.
-  - Chrome in CI is unverified: there is no CI workflow.
-  - The J-3 retry decision is pending: a failed check retries as a new check.
   - The English Roman-numeral OCR finding (slice 7).
   - AWS-01 waits for deployment.
+
+### Owner decisions and CI (20 Dec 2026)
+
+- **J-3 retry (decided):** keep "Start a new check" with a fresh file and upload. Uploads stay single-use; no backend change. This matches the parent-side `REVIEW_REQUIRED` behaviour (re-upload a clearer document).
+- **AWS-01 (decided):** stays pending until the first deployment. No deployment or AWS operation is authorised by M5 acceptance.
+- **Dev server fix (`a14f80d`):** with plain `npm run dev:server`, the upload URL points at :8787 and the browser's CORS preflight from :5173 was refused ("The upload did not finish"). The local upload stand-in now answers CORS for `/local-uploads` from local http origins only, like the S3 bucket's CORS rule; `/v1` has no CORS headers. Checked in Chrome with a cross-origin PUT (204).
+- **CI added:** `.github/workflows/ci.yml`. It runs on push to `main` and `m<N>-*` branches, and on pull requests.
+  - Job `checks`: `npm ci`, typecheck, vitest, corpus, web build and bundle budget, on Node 26.15.1 and ubuntu-24.04.
+  - Job `e2e`: checks for Google Chrome Stable at `/opt/google/chrome/chrome` and installs the official Google package if it is missing. It fails if the binary is not Google Chrome or if a Playwright browser download exists. It then runs `npm run e2e` (`channel: 'chrome'`). There is no Chromium fallback.
+  - No secrets; the AWS variables are blanked and the metadata lookup is disabled.
+  - ESLint is not run (configuration deferred).
+  - **Verified locally only:** the YAML parses, every `npm run` target exists, and the Chrome step passes `bash -n`. Each command passes locally on Windows. **The workflow has not run on GitHub:** that needs a push, which is not authorised. Linux-specific failures (paths, fonts in Chrome) are possible until it runs.
 ---
 
 ## M4: local backend (branch `m4-backend`, from M3 closeout `8b34843`; accepted and merged into `main`)

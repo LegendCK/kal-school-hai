@@ -1,0 +1,87 @@
+# Local-only checks for every push and pull request. Nothing here signs in to AWS, reads AWS credentials or calls an
+# AWS service: no secrets are used, the AWS variables are blanked, and the instance metadata lookup is disabled.
+# ESLint is not run: its configuration is still deferred (see IMPLEMENTATION_STATUS).
+name: CI
+
+on:
+  push:
+    branches: [main, 'm[0-9]*-**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 26.15.1
+  AWS_ACCESS_KEY_ID: ''
+  AWS_SECRET_ACCESS_KEY: ''
+  AWS_SESSION_TOKEN: ''
+  AWS_PROFILE: ''
+  AWS_EC2_METADATA_DISABLED: 'true'
+  SAM_CLI_TELEMETRY: '0'
+  # Playwright uses the installed Google Chrome (channel: 'chrome'); it must never download a browser.
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+jobs:
+  checks:
+    name: Typecheck, tests, corpus, web bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run -s typecheck
+      - run: npx vitest run
+      - run: npm run -s corpus:validate
+      - run: npm run -s build:web
+      - run: npm run -s check:web-bundle
+
+  e2e:
+    name: Playwright journeys (Google Chrome Stable)
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Ensure Google Chrome Stable (install if missing; never Chromium)
+        run: |
+          set -euo pipefail
+          CHROME=/opt/google/chrome/chrome   # where Playwright's channel 'chrome' looks on Linux
+          if [ -x "$CHROME" ] && "$CHROME" --version | grep -q '^Google Chrome '; then
+            echo "Google Chrome already installed"
+          else
+            echo "Google Chrome Stable not found: installing the official package from Google"
+            curl -fsSL -o "$RUNNER_TEMP/chrome.deb" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+            sudo apt-get update -q
+            sudo apt-get install -y -q "$RUNNER_TEMP/chrome.deb"
+          fi
+          VERSION="$("$CHROME" --version)"
+          echo "$VERSION"
+          case "$VERSION" in
+            "Google Chrome "[0-9]*) ;;
+            *) echo "::error::Expected Google Chrome Stable at $CHROME, got: $VERSION"; exit 1 ;;
+          esac
+          if [ -d "$HOME/.cache/ms-playwright" ]; then
+            echo "::error::A Playwright browser download is present; the e2e run must use Google Chrome only"; exit 1
+          fi
+      - run: npm run e2e
+      - name: Keep traces of failed journeys
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: e2e/.results/
+          retention-days: 7
