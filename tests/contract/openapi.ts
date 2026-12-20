@@ -9,7 +9,6 @@ import { parse } from 'yaml';
 const ROOT = join(import.meta.dirname, '..', '..');
 export const SPEC_ID = 'https://kal-school-hai.invalid/openapi.json';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const doc = parse(readFileSync(join(ROOT, 'docs/openapi/openapi.yaml'), 'utf8')) as Record<string, any>;
 
 // ajv ships CommonJS; under ESM the class is on `default`.

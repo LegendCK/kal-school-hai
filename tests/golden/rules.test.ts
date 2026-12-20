@@ -261,10 +261,11 @@ describe('standing warnings', () => {
   });
 });
 
+// fast-check 5: fc.assert returns a promise; each property is awaited so a counterexample fails its own test.
 describe('properties (fast-check)', () => {
   const day = fc.integer({ min: 0, max: 2000 }).map((n) => addDays('2022-06-01', n));
-  it('R-9 windows are inclusive: in force exactly on [from, to]', () => {
-    fc.assert(
+  it('R-9 windows are inclusive: in force exactly on [from, to]', async () => {
+    await fc.assert(
       fc.property(day, fc.integer({ min: 0, max: 30 }), day, (from, len, d) => {
         const to = addDays(from, len);
         const o = syn('syn-lko-dm-20220601-timing-01', '2022-06-01', {}, { effectiveFrom: from, effectiveFromStatus: 'STATED', effectiveTo: to, effectiveToStatus: 'STATED' });
@@ -273,8 +274,8 @@ describe('properties (fast-check)', () => {
       { numRuns: 500 },
     );
   });
-  it('class range membership: governing iff lo <= class <= hi', () => {
-    fc.assert(
+  it('class range membership: governing iff lo <= class <= hi', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 12 }), fc.integer({ min: 0, max: 12 }), fc.integer({ min: 0, max: 12 }), (x, y, cl) => {
         const lo = Math.min(x, y);
         const hi = Math.max(x, y);
@@ -285,8 +286,8 @@ describe('properties (fast-check)', () => {
       { numRuns: 500 },
     );
   });
-  it('determinism: same input, same output', () => {
-    fc.assert(
+  it('determinism: same input, same output', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 12 }), fc.constantFrom('GOVERNMENT', 'AIDED', 'PRIVATE_RECOGNISED', 'NOT_SURE'), day, (cl, cat, d) => {
         const a = run(uploadFrom(A()), q(cl, cat as 'AIDED', d), { today: '2027-12-31' });
         const b = run(uploadFrom(A()), q(cl, cat as 'AIDED', d), { today: '2027-12-31' });
@@ -295,8 +296,8 @@ describe('properties (fast-check)', () => {
       { numRuns: 200 },
     );
   });
-  it('UNVERIFIED and REVIEW_REQUIRED never claim a match or a successor', () => {
-    fc.assert(
+  it('UNVERIFIED and REVIEW_REQUIRED never claim a match or a successor', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 12 }), day, fc.constantFrom('A', 'B'), (cl, d, which) => {
         const r = run(uploadFrom(which === 'A' ? A() : B()), q(cl, 'AIDED', d), { today: '2027-12-31' });
         if (r.verdict === 'UNVERIFIED' || r.verdict === 'REVIEW_REQUIRED') return r.successorOrderId === null && !r.reasonCodes.includes('MATCH_EXACT');

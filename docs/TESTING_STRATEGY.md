@@ -40,7 +40,7 @@ Compatibility of `jsdom` 31.3.0 and `msw` 3.0.12 with Vitest 5.1.2 was **not** c
 | Component | React components and pages (`msw`) | every push | No | every journey state |
 | Infra | `template.yaml` assertions via `cfn-lint` and a YAML-parsing test (§8) | every push | No | cost guards and IAM present |
 | Integration (real AWS, `dev`) | same repository contract suite against DynamoDB/S3, a sample image through `ProcessFn` | manual / on demand | Yes (free-tier-sized) | smoke |
-| e2e | Playwright against the local dev server with `fixture` OCR | every push (Chromium) | No | journeys J-1..J-10 |
+| e2e | Playwright against the local dev server with `fixture` OCR | every push (Google Chrome, channel `chrome`) | No | journeys J-1..J-10 |
 | Optional paid-provider checks | Textract/Bedrock adapters on one sample each | **only if enabled by a human** | Yes (paid) | never in CI |
 
 ## 4. Environments for tests
@@ -48,7 +48,7 @@ Compatibility of `jsdom` 31.3.0 and `msw` 3.0.12 with Vitest 5.1.2 was **not** c
 | Environment | Adapters | OCR | Notes |
 |---|---|---|---|
 | `unit` | In-memory repositories and file store, fixed `Clock` | `fixture` | Default for `npm test` |
-| `local-e2e` | Same, behind `scripts/dev-server.ts` serving `/v1/*` | `fixture` for samples, `tesseract` for real images | Playwright's `webServer` |
+| `local-e2e` | Same, behind `scripts/dev-server.ts` serving `/v1/*` | `tesseract` for samples and real images (M5 slice 7: the synthetic sample images read reliably, pinned by `tests/m5/samples-ocr.test.ts`; no `fixture` provider is wired into the dev server) | Playwright's `webServer` |
 | `dev` (AWS) | DynamoDB, S3, Lambda | `tesseract` | Needs credentials; stack `KshStack-dev` |
 
 CI (GitHub Actions) has **no AWS credentials**. `sam validate --lint`, `cfn-lint` and `sam build` work without them.
@@ -224,7 +224,9 @@ A Vitest suite scans **all locale strings** (`en`, `hi`) and **all strings the e
 
 The Hindi equivalents are maintained in `tests/lint/forbidden.hi.json` after native-speaker review. The lint also fails if `UNVERIFIED` copy lacks the statement that absence from the index does not prove anything.
 
-## 10. End-to-end journeys (Playwright, Chromium, local dev server, `fixture` OCR)
+## 10. End-to-end journeys (Playwright, Google Chrome, local dev server, `fixture` OCR)
+
+**Browser (owner decision, 20 Dec 2026):** Playwright 1.66.1 (pinned) drives the **installed Google Chrome** through `channel: 'chrome'`; no Playwright browser build is downloaded. M5 slice 8 verifies that Playwright launches the local Chrome. CI availability is checked separately: if CI has no Google Chrome, the limitation is reported with the smallest reproducible fallback, and the browser is never switched, nor Chromium downloaded, without a documented and justified change.
 
 Journey IDs are those of [FRONTEND_SPECIFICATION.md](FRONTEND_SPECIFICATION.md) §2 (J-1..J-10). J-6 needs an eligible *synthetic* pair, so e2e runs with `KSH_TEST_CORPUS=1`, which adds `tests/synthetic/` orders to the in-memory index. The `corpus:publish` script refuses synthetic records for `prod`.
 
@@ -242,6 +244,13 @@ Journey IDs are those of [FRONTEND_SPECIFICATION.md](FRONTEND_SPECIFICATION.md) 
 | J-10 Browse saved orders | `/orders` lists A and B; B marked historical; "Reported, not yet verified" leads list is separate; order detail shows provenance (issuing office, listing title, original link, "original not saved by this project" when applicable, dates labelled separately) |
 
 Cross-cutting runs: EN ⇄ HI switch with intact layout at 360 px; error states (oversize, wrong type, rate limit, offline); a keyboard-only completion of J-2 → J-4 with visible focus.
+
+**As built (M5 slice 8):**
+- Command: `npm run e2e` (`playwright.config.ts`, specs in `e2e/`). The pinned Playwright 1.66.1 runs with `channel: 'chrome'`, headless, one worker and no retries. It starts `dev:server:web` (memory adapters, saved corpus, Tesseract.js; AWS variables blanked) and `dev:web` (Vite proxy).
+- Journeys J-1..J-5 and J-7 follow the rows above. J-4, J-5 and J-7 use the "Try a sample" samples through the real pipeline. J-2's PDF case checks the pdf.js render in Chrome, the declared render, the uploaded PDF and PNG bytes, and the stored hash.
+- The error states (oversize, wrong type, rate limit, pause, backend unreachable, expired result) are stubbed at the browser's network layer.
+- Not covered yet: the cross-cutting keyboard-only J-2 → J-4 run, and the EN ⇄ HI / 360 px run (M6).
+- No CI workflow exists yet, so Chrome availability in CI is unverified.
 
 Accessibility: `@axe-core/playwright` on every page and result state; **zero serious or critical violations** gates the build; contrast values are asserted from tokens (FRONTEND §6). Hindi strings are marked "needs native review" until a speaker signs off.
 
@@ -269,8 +278,8 @@ Accessibility: `@axe-core/playwright` on every page and result state; **zero ser
 | M2 | **M2-local (no AWS):** template assertions CS-04, CS-05; `sam validate --lint`, `cfn-lint --regions ap-south-1`, `sam build`; no region literal in the template; P-09; corpus publish idempotent = a second publish with unchanged inputs **plans zero writes** (mocked client). **M2-live (owner-run):** AWS-02, AWS-03, AWS-12 on `dev`; P-10 on `dev` (fixtures read back with identical `contentHash`) |
 | M3 | Provider factory and OCR adapters (mocked); local `TesseractProvider` run (`eng+hin`, bundled data, no network); extractor and grounding suites; real-image calibration report; CS-03, CS-07, CS-09 |
 | M4 | Handler tests for all P0 endpoints and error codes (including `/ready` and `index-status`); K-03 (P0 operations; admin 16–20 are P1, deferred), K-04; CS-06, CS-08, CS-10; SEC-03, SEC-04, SEC-07, SEC-08. **When deployed (owner-run):** INFRA PRE-09 Tesseract Lambda smoke; AWS-04..AWS-11 |
-| M5 | Component tests; e2e J-1..J-5 and J-7. **When deployed (owner-run):** AWS-01 |
-| M6 | e2e J-6, J-8, J-9, J-10; EN ⇄ HI run; axe gate; forbidden-claims lint (English and Hindi) |
+| M5 | Component tests (every verdict, including REVIEW_REQUIRED without a correction UI); e2e J-1..J-5 and J-7. **When deployed (owner-run):** AWS-01 |
+| M6 | e2e J-6, J-8, J-9, J-10; assisted-review correction UI (component tests against `POST …/corrections`, `GET …/review`); EN ⇄ HI run; axe gate; forbidden-claims lint (English and Hindi) |
 | M7 | Full e2e J-1..J-10 plus cross-cutting runs; SEC-01..SEC-10; `dev` integration smoke; budget and alarm verification |
 | M8 | Clean-clone run: `npm ci && npm test && npm run test:e2e` passes without AWS credentials |
 

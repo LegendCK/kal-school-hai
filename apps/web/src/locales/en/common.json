@@ -1,0 +1,255 @@
+{
+  "app": {
+    "name": "Kal School Hai?",
+    "nameHi": "कल स्कूल है?",
+    "promise": "Upload the circular. Verify the order. Understand what actually applies."
+  },
+  "notice": {
+    "independent": "Independent project. Not run by or affiliated with any government.",
+    "notLive": "We compare with saved copies of official orders, not with the government directly. Saved copies can be out of date.",
+    "unverified": "This does not mean the circular is false. An official order may exist that we have not saved yet.",
+    "schoolNotices": "Notices issued by your school itself are not covered. Please check with the school.",
+    "noEndDate": "The order does not state an end date. It stays in force until a newer order says otherwise. (Our reading of the document.)",
+    "checkOriginal": "Please check the original circular and the official page.",
+    "notRanked": "We do not rank orders. If two apply, check both.",
+    "outOfDate": "Saved copies can be out of date.",
+    "operatingStatus": "This result does not determine the school's operating status."
+  },
+  "verdict": {
+    "MATCH": {
+      "title": "Matches an official order we have saved",
+      "meaning": "The details we read from your circular are the same as an official order in our saved set, for your class, school type and date.",
+      "notMeaning": "It does not tell you anything beyond what the order says. Notices from your school itself are not covered."
+    },
+    "CONFLICT": {
+      "title": "Differs from the official order",
+      "meaning": "Your circular refers to an official order we have saved, but some details differ from it.",
+      "notMeaning": "We cannot say why it differs. Check with the school or the official page."
+    },
+    "SUPERSEDED": {
+      "title": "A newer official order applies",
+      "meaning": "Your circular matches an older order. A newer official order in our saved set applies to your class and date.",
+      "notMeaning": "Read the newer order to see what it says for your class."
+    },
+    "UNVERIFIED": {
+      "title": "Not found in our saved orders",
+      "meaning": "We could not find an official order in our saved set that matches this circular.",
+      "notMeaning": "This does not mean the circular is false. An official order may exist that we have not saved yet."
+    },
+    "REVIEW_REQUIRED": {
+      "title": "We could not read this clearly enough",
+      "meaning": "Some important details could not be read with enough certainty, so we did not compare them.",
+      "notMeaning": "This does not mean the circular is false. Please check the original circular and the official page."
+    },
+    "NOT_APPLICABLE": {
+      "title": "This order is not for your selection",
+      "meaning": "The order we found covers a different district, other classes or another school type.",
+      "notMeaning": "It says nothing about your selection. Check with the school."
+    }
+  },
+  "reason": {
+    "MATCH_EXACT": "Every detail we compared is the same as the saved official order.",
+    "CONFLICT_FIELD_DIFFERS": "One or more details in your circular differ from the saved official order.",
+    "SUPERSEDED_BY_EXPLICIT_RELATION": "A newer order states that it replaces the order in your circular.",
+    "SUPERSEDED_BY_CURATOR_POLICY": "In our reading, a newer order replaces the order in your circular. The newer order does not say so in words.",
+    "UNVERIFIED_NO_MATCHING_ORDER": "No order in our saved set has the same issuer, date and instructions.",
+    "UNVERIFIED_LOOKALIKE_OF_INDEXED_ORDER": "Your circular looks similar to a saved order, but key details such as the date or reference number are different.",
+    "UNVERIFIED_ORDER_NOT_IN_FORCE_FOR_DATE": "No saved order is in force for the date you chose.",
+    "UNVERIFIED_INDEX_EMPTY": "Our saved set has no orders for this district yet.",
+    "REVIEW_OCR_LOW_CONFIDENCE": "The text in the image was too unclear to read reliably. A sharper, well-lit photo may help.",
+    "REVIEW_MISSING_AUTHORITY": "We could not find who issued the order.",
+    "REVIEW_MISSING_ISSUE_DATE": "We could not find the date the order was issued.",
+    "REVIEW_MISSING_INSTRUCTION": "We could not find what the order instructs.",
+    "REVIEW_AMBIGUOUS_FIELD": "A detail could be read in more than one way.",
+    "REVIEW_MULTIPLE_ORDERS_DETECTED": "The image seems to contain more than one order. Please upload one order at a time.",
+    "REVIEW_EXTRACTION_INVALID": "The details we read did not fit together, so we did not use them.",
+    "REVIEW_UNGROUNDED_VALUE": "An important detail could not be traced back to the text of your document.",
+    "REVIEW_AMBIGUOUS_ANCHOR": "Your circular could refer to more than one saved order.",
+    "REVIEW_UNREADABLE_DOCUMENT": "We could not read any usable text from this document.",
+    "REVIEW_UNSCORED_OCR_DISAGREEMENT": "Two readings of the document disagreed on an important detail.",
+    "REVIEW_SCHOOL_TYPE_NEEDED": "The order treats school types differently. Please choose your school type.",
+    "REVIEW_EXCEPTION_UNRESOLVED": "The order mentions an exception that may affect your selection. We do not interpret it; please read it in the original.",
+    "REVIEW_USER_ENTRY_CONFLICT": "The value you typed differs from what we read in the document, so we did not use it.",
+    "REVIEW_USER_ENTRY_UNCONFIRMED": "With the value you typed, the details read from your document could not be confirmed against a saved order.",
+    "NOT_APPLICABLE_DISTRICT": "The order is for another district.",
+    "NOT_APPLICABLE_CLASS": "The order is for other classes.",
+    "NOT_APPLICABLE_SCHOOL_CATEGORY": "The order is for another school type.",
+    "W_CONTESTED_AUTHORITIES": "More than one office has issued instructions for this date. We show all of them.",
+    "W_INDEX_STALE": "Our saved orders have not been updated in the last 24 hours.",
+    "W_OPEN_ENDED_NO_END_DATE": "The order does not state an end date. It stays in force until a newer order says otherwise. (Our reading of the document.)",
+    "W_EFFECTIVE_DATE_ASSUMED_FROM_ISSUE": "The order does not state when it takes effect; we used its issue date.",
+    "W_SUPERSESSION_IS_CURATOR_READING": "How these orders relate is our reading; the orders do not state it in words.",
+    "W_SCHOOL_NOTICE_NOT_COVERED": "Notices issued by your school itself are not covered. Please check with the school.",
+    "W_AI_EXTRACTION_UNAVAILABLE": "An optional reading step was not available; we used the rule-based reader only.",
+    "W_UPLOAD_COVERS_PART_OF_ORDER": "Your image seems to show only part of the order.",
+    "W_BOARD_SCOPE_NOT_CHECKED": "The order names specific boards. This tool does not check boards.",
+    "W_SCHOOL_CATEGORY_EXCEPTION_NOTED": "The order also states an exception. It is shown as written; we do not interpret it.",
+    "W_USER_ENTERED_VALUE_USED": "This result uses a value you typed, not one read from the document. We used it only to find the saved order to compare with."
+  },
+  "error": {
+    "VALIDATION_ERROR": "Some of the details were not accepted. Please check the form and try again.",
+    "NOT_FOUND": "This result has expired or was deleted.",
+    "NOT_READY": "The result is not ready yet.",
+    "RATE_LIMITED": "Too many checks from this connection. Please try again later.",
+    "DAILY_CAPACITY_REACHED": "We have reached today's limit of checks. Please try again tomorrow.",
+    "FILE_TOO_LARGE": "The file is too large. Please upload a file under 8 MB.",
+    "UNSUPPORTED_FILE": "This file type is not supported. Please upload a JPEG, PNG or PDF.",
+    "FORBIDDEN": "This action is not allowed.",
+    "ALREADY_EXISTS": "This item already exists.",
+    "REVISION_MISMATCH": "This item was changed by someone else. Please reload.",
+    "SERVICE_PAUSED": "New checks are paused for now. Existing results can still be viewed.",
+    "INTERNAL": "Something went wrong on our side. Please try again.",
+    "NETWORK": "We could not reach the service. Check your connection and try again.",
+    "BAD_RESPONSE": "The service sent a response we could not understand. Please try again."
+  },
+  "failure": {
+    "UNSUPPORTED_FILE": "This file could not be processed. Please upload a JPEG, PNG or PDF.",
+    "TOO_MANY_PAGES": "Please upload only the page with the order.",
+    "OCR_UNAVAILABLE": "The document reader is not available right now. Please try again.",
+    "STORAGE_ERROR": "We could not store your file. Please try again.",
+    "TIMEOUT": "This took too long. Please try again.",
+    "INTERNAL": "Something went wrong on our side. Please try again."
+  },
+  "status": {
+    "QUEUED": "Waiting to start",
+    "OCR_RUNNING": "Reading the document",
+    "EXTRACTING": "Understanding the details",
+    "VERIFYING": "Comparing with saved orders",
+    "COMPLETE": "Done",
+    "FAILED": "Could not finish",
+    "stillWorking": "Still working…"
+  },
+  "shell": {
+    "skipToContent": "Skip to main content",
+    "homeLink": "home page",
+    "primaryNav": "Main",
+    "savedOrders": "Saved orders",
+    "howItWorks": "How it works",
+    "checkCircular": "Check a circular",
+    "footerNav": "Footer",
+    "privacy": "Privacy",
+    "about": "About",
+    "aiUse": "How AI is used",
+    "credit": "Built for WeMakeDevs × AWS Winter Hacks 2026. Open source.",
+    "language": "Language",
+    "english": "English",
+    "hindi": "हिन्दी"
+  },
+  "page": {
+    "home": "Kal School Hai?",
+    "check": "Check a circular",
+    "result": "Your result",
+    "orders": "Saved orders",
+    "order": "Saved order",
+    "about": "How it works",
+    "privacy": "Privacy and disclaimer",
+    "loading": "Loading…"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "body": "There is no page at this address.",
+    "home": "Go to the home page"
+  },
+  "routeError": {
+    "title": "Something went wrong",
+    "body": "This page could not be shown. Please reload or go back to the home page.",
+    "home": "Go to the home page"
+  },
+  "index": {
+    "loading": "Checking when saved orders were last updated…",
+    "current": "Saved orders last updated {{when}} IST",
+    "stale": "Saved orders last updated {{when}} IST. That is more than 24 hours ago, so newer orders may be missing.",
+    "empty": "No saved orders for this district yet, so a check cannot find a match.",
+    "error": "We could not check when saved orders were last updated. Saved copies can be out of date."
+  },
+  "landing": {
+    "howTitle": "How it works",
+    "step1Title": "Upload",
+    "step1Body": "Take a photo of the circular or choose a file. One page is enough.",
+    "step2Title": "We compare with saved official orders",
+    "step2Body": "We read the circular and compare it with copies of official orders that we have saved.",
+    "step3Title": "See what applies and why",
+    "step3Body": "You see the result, the official order it was compared with and the reasons.",
+    "neverTitle": "What this tool will never do",
+    "never1Title": "Decide whether there is school.",
+    "never1Body": "This result does not determine the school's operating status.",
+    "never2Title": "Treat \"not found\" as a verdict on the circular.",
+    "never2Body": "Not found in our saved orders does not mean the circular is false.",
+    "never3Title": "Claim to be up to date.",
+    "never3Body": "Saved copies can be out of date. Notices issued by your school itself are not covered.",
+    "never4Title": "Ask who you are.",
+    "never4Body": "We never ask for your name, phone number or your school's name.",
+    "exampleTitle": "What a result looks like",
+    "exampleLabel": "Example, not a real order",
+    "exampleNote": "This card only shows the layout of a result. It is not about any real circular.",
+    "trySample": "Or try a sample first"
+  },
+  "check": {
+    "intro": "Upload a photo or a one-page PDF of the circular, then tell us about your child's class.",
+    "documentTitle": "1. Document",
+    "takePhoto": "Take a photo",
+    "chooseFile": "Choose a file",
+    "dropHint": "Or drop a JPEG, PNG or PDF here.",
+    "fileRules": "JPEG, PNG or a one-page PDF, up to 8 MB.",
+    "selected": "Selected: {{name}} ({{size}})",
+    "removeFile": "Remove file",
+    "previewAlt": "Your uploaded circular, page 1",
+    "previewUnavailable": "Preview unavailable",
+    "preparing": "Preparing your file…",
+    "fileErrors": {
+      "required": "Please choose a file.",
+      "empty": "This file is empty.",
+      "tooLarge": "The file is larger than 8 MB. Please choose a smaller file.",
+      "type": "This file type is not supported. Please choose a JPEG, PNG or PDF.",
+      "tooManyPages": "This PDF has {{count}} pages. Please upload only the page with the order.",
+      "pdfUnreadable": "We could not open this PDF. Please try a photo of the page instead.",
+      "renderLimits": "This PDF page could not be turned into a clear enough image. Please try a photo of the page instead."
+    },
+    "childTitle": "2. About your child",
+    "childNote": "For matching only. We do not ask for a name or a school.",
+    "classLabel": "Class",
+    "classPrePrimary": "Pre-primary / Nursery",
+    "classN": "Class {{n}}",
+    "schoolTypeLabel": "School type",
+    "schoolType": {
+      "GOVERNMENT": {
+        "label": "Government / Council",
+        "help": "Government schools and council (parishadiya / basic) schools."
+      },
+      "AIDED": {
+        "label": "Aided",
+        "help": "Privately managed schools that receive government aid."
+      },
+      "PRIVATE_RECOGNISED": {
+        "label": "Private recognised",
+        "help": "Private schools recognised by a board."
+      },
+      "NOT_SURE": {
+        "label": "Not sure",
+        "help": "We will tell you if the answer depends on the school type."
+      }
+    },
+    "dateTitle": "3. Date",
+    "dateLabel": "Which school day do you want to check?",
+    "dateHelp": "Up to 30 days before or after today (India time).",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "formErrors": {
+      "class": "Please choose a class.",
+      "schoolType": "Please choose a school type.",
+      "date": "Please choose a date.",
+      "dateRange": "Please choose a date within 30 days of today."
+    },
+    "submit": "Check this circular",
+    "progress": {
+      "preparing": "Preparing your file",
+      "requesting": "Getting ready to upload",
+      "uploading": "Uploading",
+      "creating": "Starting the check"
+    },
+    "uploadPercent": "{{percent}}% uploaded",
+    "retryAfter": "Please try again in about {{minutes}} minutes.",
+    "uploadFailed": "The upload did not finish. Please check your connection and try again.",
+    "tryAgain": "Try again"
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "orderId": "syn-bsa-20260105-timing-01",
+  "districtCode": "UP-LKO",
+  "status": "ACTIVE",
+  "evidenceTier": "ORIGINAL_FILE",
+  "synthetic": true,
+  "fixtureId": null,
+  "titleEn": "SYNTHETIC DEMO ORDER 1 - NOT A GOVERNMENT RECORD (timing, classes 1-8)",
+  "issuer": {
+    "authorityId": "BSA_LUCKNOW",
+    "officerName": null
+  },
+  "issuingOfficeText": "SYNTHETIC: Office of the Basic Shiksha Adhikari, Lucknow (demo record, not a government record)",
+  "orderNumber": null,
+  "orderNumberStatus": "NOT_PRESENT",
+  "issueDate": "2026-01-05",
+  "portalPublishedOn": null,
+  "languages": [],
+  "clauses": [
+    {
+      "clauseId": "c1",
+      "instructionType": "REVISED_TIMING",
+      "classRange": {
+        "lo": 1,
+        "hi": 8
+      },
+      "schoolCategories": [
+        "ALL"
+      ],
+      "schoolScopeWording": "All schools of all boards (synthetic wording)",
+      "boards": {
+        "coverage": "ALL_BOARDS",
+        "list": []
+      },
+      "effectiveFrom": "2026-01-06",
+      "effectiveFromStatus": "STATED",
+      "effectiveTo": "2026-01-17",
+      "effectiveToStatus": "STATED",
+      "schoolStart": {
+        "op": "AT",
+        "time": "10:30"
+      },
+      "schoolEnd": {
+        "op": "AT",
+        "time": "14:30"
+      },
+      "statedReason": null,
+      "conditions": null,
+      "exceptions": [],
+      "sourceQuote": {
+        "sourceId": "s1",
+        "page": 1,
+        "text": "SYNTHETIC demo text"
+      }
+    }
+  ],
+  "relations": [],
+  "sources": [
+    {
+      "sourceId": "s1",
+      "kind": "OTHER_OFFICIAL",
+      "pageUrl": "https://example.invalid/synthetic-demo",
+      "fileUrl": null,
+      "listingTitle": null,
+      "listingSection": null,
+      "retrievedAt": "2026-12-20T00:00:00Z",
+      "retrievedBy": "synthetic demo data",
+      "lastObservedOnOfficialSiteAt": null,
+      "verification": {
+        "method": "OPERATOR_OPENED_ORIGINAL",
+        "by": "synthetic demo data (no original document exists)",
+        "at": null
+      },
+      "fileKey": null,
+      "sha256": null,
+      "mimeType": null,
+      "pages": null,
+      "publiclyAccessible": false,
+      "observationNotes": "SYNTHETIC demo record for local demonstration of SUPERSEDED. No original exists."
+    }
+  ],
+  "provenance": [],
+  "curation": {
+    "enteredBy": "synthetic demo data (author)",
+    "enteredAt": "2026-12-20T00:00:00Z",
+    "reviewedBy": "synthetic demo data (reviewer)",
+    "reviewedAt": "2026-12-20T00:00:00Z",
+    "method": "TRANSCRIBED_FROM_ORIGINAL"
+  },
+  "notes": "Synthetic demo record. Superseded from 12 Jan 2026 by syn-bsa-20260110-timing-02 (stated in that synthetic order)."
+}

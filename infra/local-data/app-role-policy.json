@@ -1,0 +1,63 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "OrdersRead",
+      "Effect": "Allow",
+      "Action": ["dynamodb:GetItem", "dynamodb:Query"],
+      "Resource": ["arn:aws:dynamodb:{{REGION}}:{{ACCOUNT_ID}}:table/ksh-localdev-orders", "arn:aws:dynamodb:{{REGION}}:{{ACCOUNT_ID}}:table/ksh-localdev-orders/index/gsi1"],
+      "Condition": { "ForAllValues:StringLike": { "dynamodb:LeadingKeys": ["ORDER#*", "DISTRICT#*"] } }
+    },
+    {
+      "Sid": "VerificationsReadWrite",
+      "Effect": "Allow",
+      "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"],
+      "Resource": "arn:aws:dynamodb:{{REGION}}:{{ACCOUNT_ID}}:table/ksh-localdev-verifications",
+      "Condition": { "ForAllValues:StringLike": { "dynamodb:LeadingKeys": ["VER#*", "UPL#*", "IDEM#*"] } }
+    },
+    {
+      "Sid": "OpsCountersAndIndex",
+      "Effect": "Allow",
+      "Action": ["dynamodb:GetItem", "dynamodb:UpdateItem"],
+      "Resource": "arn:aws:dynamodb:{{REGION}}:{{ACCOUNT_ID}}:table/ksh-localdev-ops",
+      "Condition": { "ForAllValues:StringLike": { "dynamodb:LeadingKeys": ["RL#*", "CAP#*", "INDEX#*"] } }
+    },
+    {
+      "Sid": "Uploads",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::ksh-localdev-data-{{ACCOUNT_ID}}-{{REGION}}/uploads/*"
+    },
+    {
+      "Sid": "OcrOutput",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::ksh-localdev-data-{{ACCOUNT_ID}}-{{REGION}}/ocr/*"
+    },
+    {
+      "Sid": "ReadinessAndSavedCopies",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": ["arn:aws:s3:::ksh-localdev-data-{{ACCOUNT_ID}}-{{REGION}}/ready/*", "arn:aws:s3:::ksh-localdev-data-{{ACCOUNT_ID}}-{{REGION}}/orders/*"]
+    },
+    {
+      "Sid": "ListOwnPrefixes",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::ksh-localdev-data-{{ACCOUNT_ID}}-{{REGION}}",
+      "Condition": { "StringLike": { "s3:prefix": ["uploads/*", "ocr/*"] } }
+    },
+    {
+      "Sid": "FlagsAndSecret",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameter",
+      "Resource": ["arn:aws:ssm:{{REGION}}:{{ACCOUNT_ID}}:parameter/ksh/localdev/flags", "arn:aws:ssm:{{REGION}}:{{ACCOUNT_ID}}:parameter/ksh/localdev/ip-hash-secret"]
+    },
+    {
+      "Sid": "NeverComputeIamOrStacks",
+      "Effect": "Deny",
+      "Action": ["lambda:*", "iam:*", "cloudformation:*"],
+      "Resource": "*"
+    }
+  ]
+}

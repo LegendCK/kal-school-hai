@@ -1,0 +1,12 @@
+{
+  "name": "ksh-ocr-runtime-layer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lambda layer for ProcessFunction: Tesseract.js with the bundled English and Hindi data, and pdf.js. These load files by path at run time (worker scripts, WASM, traineddata), so they ship as packages under /opt/nodejs/node_modules instead of being bundled. Versions match services/api exactly.",
+  "dependencies": {
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/hin": "1.0.0",
+    "pdfjs-dist": "6.5.438",
+    "tesseract.js": "7.0.0"
+  }
+}

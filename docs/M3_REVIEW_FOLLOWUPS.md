@@ -37,7 +37,7 @@ What was and was not compared:
 
 ## 2. Handwritten fields and the human-review workflow (implemented in M4)
 
-**Status (19 Dec 2026):** implemented on `m4-backend` as BACKEND 6.11 (rules H-0..H-2), backend only; the UI is M5. Differences from the proposal below:
+**Status (19 Dec 2026):** implemented on `m4-backend` as BACKEND 6.11 (rules H-0..H-2), backend only; the correction UI is M6, with the evidence panel and order detail (owner decision, 19 Dec 2026; it was M5). Differences from the proposal below:
 - the origin is not a property on each extracted field. The OCR `extraction` stays as read. Typed values live in `review.corrections` (`origin: USER_ENTERED`), and the review view shows the three origins side by side;
 - there are new codes `REVIEW_USER_ENTRY_CONFLICT`, `REVIEW_USER_ENTRY_UNCONFIRMED` and `W_USER_ENTERED_VALUE_USED`; the verdict set is unchanged;
 - entries go to `POST /v1/verifications/{id}/corrections`, not a re-verification request body.

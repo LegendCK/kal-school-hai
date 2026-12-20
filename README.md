@@ -1,17 +1,64 @@
 # Kal School Hai?
 
-Compares a photo or PDF of a Lucknow school circular with **saved copies** of official orders. It answers with one of: `MATCH`, `CONFLICT`, `SUPERSEDED`, `UNVERIFIED`, `REVIEW_REQUIRED`, or `NOT_APPLICABLE`.
+**Is there school tomorrow?** Parents in Lucknow get school-timing circulars forwarded on WhatsApp every winter. Some are old, some are edited, some don't apply to their child's class. Kal School Hai? compares a photo or PDF of a circular with saved copies of official orders and shows what matches, what differs, and why.
 
-**Not an official government service.** It never says a document is fake, never says a school is open or closed, and does not check with the government in real time. Every verdict comes from a deterministic rule engine; AI never decides one.
+Built for WeMakeDevs × AWS Winter Hacks 2026.
 
-Built for WeMakeDevs × AWS Winter Hacks 2026. The specification is in [docs/](docs/MASTER_IMPLEMENTATION_PLAN.md). What has actually been built and tested is in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+## What it does
+
+1. Upload a circular, or try one of the labelled samples.
+2. Choose the class, the school type and the date.
+3. Get one of six results with its evidence: **MATCH**, **CONFLICT**, **SUPERSEDED**, **UNVERIFIED**, **REVIEW_REQUIRED** or **NOT_APPLICABLE**.
+
+Results come from a deterministic rule engine, not AI. Text is read on the computer with Tesseract.js, in English and Hindi. The app never calls a document fake and never says whether a school is open: this result does not determine the school's operating status. Saved copies can be out of date.
+
+## How it runs
+
+```mermaid
+flowchart LR
+  B[React app] --> A[API handler] --> W[Worker: Tesseract.js + rule engine]
+  B --> S3[(S3)]
+  A & W --> D[(DynamoDB)]
+  A --> P[(SSM)]
+```
+
+The Lambda handlers run **locally** under AWS SAM CLI. The data lives in the **real** Amazon S3, DynamoDB and SSM in the Mumbai Region. **The app is not deployed to AWS.** The full deployment design is in [`template.yaml`](template.yaml). It can also run fully offline, with in-memory storage.
+
+## Run it
 
 ```bash
 npm ci
-npx vitest run        # unit, golden, contract and lint tests (no AWS, no paid services)
-npx tsc -p tsconfig.json
-npm run corpus:validate   # fixtures + provenance supplements
-npm run dev:server        # local skeleton on 127.0.0.1:8787, in-memory adapters (GET /v1/health)
+
+# Offline (no AWS needed)
+npm run dev:server:web    # terminal 1
+npm run dev:web           # terminal 2 → http://127.0.0.1:5173
+
+# With AWS data services (Windows, Git Bash; needs AWS CLI, SAM CLI, Docker)
+aws login
+npm run aws:setup         # once
+npm run aws:start         # → http://127.0.0.1:5173
+npm run aws:stop
 ```
 
-Layout: `packages/shared` (zod schemas), `packages/engine` (normalisation, rule extractor, verifier), `services/api` (config, ports, adapters), `corpus/orders` (Fixtures A and B), `tests/`.
+Other commands: `aws:status`, `aws:check` (integration check), `aws:reset` (demo reset).
+
+## Test
+
+```bash
+npm test                  # unit, integration and contract tests
+npm run test:e2e          # browser journeys in Chrome
+```
+
+## Project layout
+
+| Folder | Contents |
+|---|---|
+| `apps/web` | React app |
+| `services/api` | API, worker, AWS and local adapters |
+| `packages/engine` | Rule engine |
+| `packages/shared` | Shared schemas |
+| `corpus/` | Saved orders, plus two labelled SYNTHETIC demo orders |
+| `scripts/sam-aws-data` | Setup, start, check and reset scripts |
+| `docs/` | Specifications. Build and test record: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) |
+
+Written with help from an AI coding assistant. No verdict is decided by AI.

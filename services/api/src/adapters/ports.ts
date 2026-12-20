@@ -47,6 +47,15 @@ export interface UploadRepository {
   markUsed(uploadId: string, verificationId: string): Promise<void>;
 }
 
+/**
+ * Presigned POST targets for uploads (S3 when deployed; API 3.2). The policy pins the bucket, the exact key and
+ * content type, `content-length-range [1, maxBytes]`, server-side encryption and the expiry. Locally there is none:
+ * the app's own `PUT /local-uploads/...` stands in.
+ */
+export interface UploadSigner {
+  sign(key: string, opts: { contentType: string; maxBytes: number; expiresInSeconds: number }): Promise<{ url: string; fields: Record<string, string> }>;
+}
+
 /** Short-lived links to saved copies of official files (S3 presigned GET when deployed). None locally. */
 export interface SourceLinker {
   link(fileKey: string, expiresInSeconds: number): Promise<string>;

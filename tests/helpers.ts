@@ -32,6 +32,14 @@ export function corpusOrders(): OfficialOrder[] {
     .map((f) => loadOrder(`corpus/orders/${f}`));
 }
 
+/** The SYNTHETIC demo orders (corpus/demo) the local dev server loads beside the corpus; never government records. */
+export function demoOrders(): OfficialOrder[] {
+  return readdirSync(join(ROOT, 'corpus/demo'))
+    .filter((f) => f.endsWith('.json'))
+    .sort()
+    .map((f) => loadOrder(`corpus/demo/${f}`));
+}
+
 export function found<T>(value: T, quote = 'reconstructed'): ExtractedField<T> {
   return { status: 'FOUND', value, candidates: [], quote, page: 1, lineIds: ['p1-l01'], parsedBy: 'RULES', ocrConfidence: null };
 }

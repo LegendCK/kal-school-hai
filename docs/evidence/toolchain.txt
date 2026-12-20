@@ -20,5 +20,29 @@ cfn-lint 1.64.0
 Note: aws-sam-cli 1.175.0 pins its own cfn-lint, so the user-site cfn-lint is 1.58.0; `sam validate --lint`
 uses that one. Standalone template checks use the 1.64.0 venv.
 
-Not run yet: `sam validate --lint`, `cfn-lint template.yaml --regions ap-south-1`, `sam build` - no template.yaml
-exists until M2. Run every `sam` command with SAM_CLI_TELEMETRY=0 (telemetry is sent to an AWS-hosted endpoint).
+Run every `sam` command with SAM_CLI_TELEMETRY=0 (telemetry is sent to an AWS-hosted endpoint).
+
+M2-local - recorded 2026-12-20 (IST), same machine. No AWS credentials in any environment below (credential, profile
+and config variables removed; CLI config files pointed at nothing). No sign-in, no AWS API call, no deployment.
+
+node                        v26.15.1   (portable, first on PATH per command)
+npm                         11.21.3
+docker (Docker Desktop)     29.10.2    server linux/amd64; IPv4 only (IPv6 to the public image registry's CDN was reset)
+SAM CLI                     1.175.0
+cfn-lint                    1.64.0     (venv)
+esbuild                     0.28.2     root devDependency, used by SAM's esbuild builder (build_in_source)
+typescript                  6.0.3
+vitest                      5.1.2
+@playwright/test            1.66.1     Google Chrome Stable channel, no Playwright browser download
+Lambda images (local only)  public.ecr.aws/lambda/nodejs:26-x86_64 (646 MB), :26-arm64 (663 MB); pulled once during
+                            the slice 2 preflight; later local invokes use --skip-pull-image
+
+$ sam validate --lint                                   template.yaml is a valid SAM Template
+$ cfn-lint --regions ap-south-1 -- template.yaml        exit 0, no findings
+$ sam build                                             Build Succeeded (esbuild, Target node26, in source)
+$ node scripts/m2/check-lambda-build.mjs                All build checks passed
+    PublicApiFunction 5.8 MB, AdminApiFunction 5.8 MB, ProcessFunction 5.8 MB + OcrRuntimeLayer 138.1 MB = 143.9 MB
+    unzipped (limit 250 MB); layer holds tesseract.js 7.0.0, @tesseract.js-data/eng + hin 1.0.0, pdfjs-dist 6.5.438
+$ scripts/m2/local-invoke.sh                            all three functions start on nodejs26.x (x86_64) and stop at
+                                                        the SAM-local refusal; no image pull, no AWS request
+$ npm run smoke                                         12 SKIPPED (no deployment), exit 2 = incomplete, not passed

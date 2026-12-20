@@ -1,0 +1,24 @@
+{
+  "_note": "Hindi forbidden-claims phrases (TESTING_STRATEGY 9, FRONTEND 10.1), drafted in M6 to mirror the English list. Pending review by a native Hindi speaker; extend, never shorten, after that review. Matched as substrings, with and without nukta.",
+  "phrases": [
+    "नकली",
+    "फर्जी",
+    "फ़र्ज़ी",
+    "जाली",
+    "असली",
+    "प्रामाणिक",
+    "धोखाधड़ी",
+    "सरकार द्वारा सत्यापित",
+    "आधिकारिक पुष्टि",
+    "रियल-टाइम",
+    "रियल टाइम",
+    "लाइव",
+    "स्कूल खुला है",
+    "स्कूल खुले हैं",
+    "विद्यालय खुला है",
+    "विद्यालय खुले हैं",
+    "आज खुला",
+    "कोई बंदी नहीं",
+    "भेजना सुरक्षित"
+  ]
+}

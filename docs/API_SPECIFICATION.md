@@ -218,7 +218,7 @@ Errors: 400 for partial filters (e.g. `classLevel` without `date`) or invalid va
 
 ### 4.2 `GET /v1/orders/{orderId}` → `OrderPublic`
 
-Contains clauses, relations (with `basis`), sources (`SourcePublic`: URLs, `retrievedAt`, `sha256`, `hasSavedCopy`), `evidenceTier`, `verdictEligible`, `reviewed` boolean (reviewer names are not exposed). `404` if not found.
+Contains clauses, relations (with `basis`), sources (`SourcePublic`: URLs, `retrievedAt`, `sha256`, `hasSavedCopy`), `evidenceTier`, `verdictEligible`, `reviewed` boolean (reviewer names are not exposed), and `inForceToday` (added 20 Dec 2026 for TESTING FX-H02; additive): a derived display flag, true when the order is ACTIVE and at least one clause's stated validity (or the issue date when no start is stated) includes today in IST. It ignores supersession (see `relations`) and is never stored. `404` if not found.
 
 ### 4.3 `GET /v1/orders/{orderId}/history` → `{orderId, revisions: [{revision, updatedAt, contentHash, changeSummary}]}` newest first.
 
@@ -927,7 +927,7 @@ components:
       properties:
         region: { type: [string, 'null'], description: 'From AWS_REGION. null on the local dev server (no region literal is ever substituted).', examples: [ap-south-1] }
         runtime: { type: string, description: From AWS_EXECUTION_ENV, examples: [AWS_Lambda_nodejs26.x] }
-        adapters: { type: string, enum: [aws, memory], description: '`aws` when deployed (the deployed stack never runs in-memory adapters); `memory` only on the local dev server.' }
+        adapters: { type: string, enum: [aws, sam-aws-data, memory], description: '`aws` when deployed (the deployed stack never runs in-memory adapters); `sam-aws-data` when the functions run under SAM Local with the real S3, DynamoDB and SSM (Mode B, never deployed); `memory` only on the local dev server.' }
         stage: { type: string, enum: [dev, prod] }
         requestId: { type: string, description: The Lambda awsRequestId; also returned as header x-ksh-request-id. }
     Readiness:

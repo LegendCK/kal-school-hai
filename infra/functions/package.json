@@ -1,0 +1,7 @@
+{
+  "name": "ksh-lambda-entries",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lambda entry files for sam build (esbuild, in source). No dependencies on purpose: esbuild resolves the workspace code and its node_modules from the repository, so SAM's npm step installs nothing and never looks up @ksh/* on a registry.",
+  "type": "module"
+}
