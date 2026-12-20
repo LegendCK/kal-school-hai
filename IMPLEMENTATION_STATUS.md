@@ -164,6 +164,56 @@ Everything below ran on this machine without AWS credentials. Nothing was deploy
 
 **Validation:** typecheck 0 errors; `npx vitest run` 56 files, 991 passed, 20 todo; `sam validate --lint` valid; `cfn-lint 1.64.0 --regions ap-south-1` exit 0.
 
+### Slice 4: `corpus:publish`, P-09, P-10 (20 Dec 2026)
+
+**What was built:**
+- `scripts/corpus-publish.ts` (CLI, `npm run corpus:publish`) and `scripts/lib/corpus-publish.ts` (plan and apply, with no AWS client inside).
+- **Dry-run by default.** Nothing is written without `--apply`, and `--apply` requires `--actor <name>` for the audit records.
+- **`--offline`** plans against an empty target with no AWS contact. Every other mode reads the live stack, so it is owner-run only: the guarded client factories refuse without `KSH_ALLOW_LIVE_AWS=1`.
+- **Never run against AWS in M2-local.** No dry-run that reads the live stack, and no `--apply`.
+
+**Order of work:**
+1. The full `corpus:validate` runs first: schema, provenance supplements, eligibility, synthetic records refused on prod.
+2. The shared `validateCorpus` and a SHA-256 check of every saved original run again inside the planner.
+3. The plan is applied in a safe order: saved originals (S3, SSE-S3, `sha256` metadata and checksum), then orders, then index metadata.
+   - Each order is written as `REV#n` + `CURRENT` in one transaction, through the runtime's own `DynamoOrderRepository.put`, with one audit item each.
+   - The index metadata is written last.
+4. Nothing is ever deleted.
+
+**Idempotency:**
+- An order is written only when its `contentHash` differs from the stored one, and a saved file only when its `sha256` differs.
+- `INDEX#<district>/META` is rewritten only when that district's orders or files changed, its counts differ, it is missing, or `--refresh-index` is given.
+- So a second publish of unchanged inputs **plans zero writes**.
+- **Interpretation to confirm:** BACKEND 7.2 says each publish sets `indexedAt = now`, and the M2 exit criterion requires zero writes on a repeat publish. Re-stamping freshness without a content change is therefore an explicit `--refresh-index`.
+- A plan made before another publish is refused at apply by the revision condition.
+
+**Offline plan of the committed corpus:** 2 orders new (revision 0 to 1), index `UP-LKO` 2 orders and 2 verdict-eligible; 7 DynamoDB items, 0 S3 objects (no saved originals are committed).
+
+**Tests (`tests/m2/corpus-publish.test.ts`, 15):**
+- **Wire-level DynamoDB check:** the real document client, using the production `DOCUMENT_MARSHALL_OPTIONS` (now exported from `clients.ts`), sends signed requests with dummy credentials to an in-memory handler that speaks the DynamoDB JSON protocol. No socket is opened.
+- **S3** is mocked.
+- **Plan and apply:**
+  - The first publish writes exactly the planned items.
+  - **A second publish plans zero writes.**
+  - A changed order gets revision 2 and keeps `REV#0001`.
+  - `--refresh-index` writes only the index entry.
+  - A saved original is uploaded once.
+  - Missing or altered originals are refused, as are synthetic records on prod and stale plans.
+- **CLI options:** dry-run by default, `--apply` needs `--actor`, `--offline` cannot write, unknown options are refused.
+- **CLI process with no opt-in:** it refuses before building a client, and `--offline` plans with no AWS contact.
+- **P-10:** every corpus record round-trips through marshalling (direct, and published then read back by the runtime repository) with an identical `contentHash`.
+- **P-09:** every record validates against OpenAPI `OrderPublic` with Ajv, both as stored and as served by `GET /v1/orders/{orderId}`.
+- **P-10 on `dev` (live read-back) remains DEFERRED to M2-live.**
+
+**IAM:**
+- `CorpusPublisherPolicy` was narrowed to what the publisher calls:
+  - orders `GetItem` and `PutItem`, on the table only;
+  - ops `GetItem` and `PutItem` for `INDEX#` and `AUDIT#`;
+  - corpus `GetObject` (HeadObject), `PutObject` and `ListBucket`.
+- The unused `Query` and `UpdateItem` were removed. A test ties the policy to the CLI's SDK commands.
+
+**Validation:** typecheck 0 errors; `npx vitest run` 57 files, 1007 passed, 20 todo; `corpus:validate` 0 errors, 0 warnings; `sam validate --lint` valid; `cfn-lint --regions ap-south-1` exit 0.
+
 ---
 
 ## M5: frontend core (branch `m5-frontend`, from `main` `5969e87`; in progress, local only)

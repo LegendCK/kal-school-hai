@@ -802,8 +802,9 @@ Resources:
         Statement:
           - Sid: OrdersWrite
             Effect: Allow
-            Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem, dynamodb:UpdateItem]
-            Resource: [!GetAtt OrdersTable.Arn, !Sub '${OrdersTable.Arn}/index/gsi1']
+            # The order repository's GetItem (CURRENT) and TransactWriteItems of two Puts (REV#n, CURRENT).
+            Action: [dynamodb:GetItem, dynamodb:PutItem]
+            Resource: !GetAtt OrdersTable.Arn
           - Sid: IndexMetaAndAudit
             Effect: Allow
             Action: [dynamodb:GetItem, dynamodb:PutItem]

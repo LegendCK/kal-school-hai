@@ -245,6 +245,29 @@ describe('CS-04 grants cover what the code uses, and the publisher policy is una
     expect(grants('PublicApiFunction')).toEqual(expect.arrayContaining(['s3:PutObject ${DataBucket.Arn}/uploads/*', 's3:GetObject ${CorpusBucket.Arn}/orders/*']));
   });
 
+  it('CorpusPublisherPolicy covers every call corpus:publish makes, and nothing on the runtime data', () => {
+    const pub = readFileSync(join(ROOT, 'scripts', 'corpus-publish.ts'), 'utf8');
+    const used = new Set([...pub.matchAll(/new ([A-Za-z0-9]+Command)\(/g)].map((m) => m[1]!));
+    expect([...used].sort()).toEqual(['HeadObjectCommand', 'PutObjectCommand']);
+    const st = t.Resources.CorpusPublisherPolicy!.Properties.PolicyDocument.Statement as Statement[];
+    const g = st.flatMap((s) => actions(s).flatMap((a) => res(s.Resource).map((r) => `${a} ${r}`))).sort();
+    // HeadObject is authorised by s3:GetObject. Orders: the repository's GetItem + TransactWriteItems(Put).
+    // Ops: GetItem/PutItem for INDEX# and AUDIT# only (LeadingKeys).
+    expect(g).toEqual(
+      [
+        'dynamodb:GetItem OrdersTable.Arn',
+        'dynamodb:PutItem OrdersTable.Arn',
+        'dynamodb:GetItem OpsTable.Arn',
+        'dynamodb:PutItem OpsTable.Arn',
+        's3:GetObject ${CorpusBucket.Arn}/*',
+        's3:PutObject ${CorpusBucket.Arn}/*',
+        's3:ListBucket CorpusBucket.Arn',
+      ].sort(),
+    );
+    expect(st.find((s) => s.Sid === 'IndexMetaAndAudit')!.Condition).toEqual({ 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['INDEX#*', 'AUDIT#*'] } });
+    expect(g.join('\n')).not.toMatch(/VerificationsTable|DataBucket|WebBucket/);
+  });
+
   it('CorpusPublisherPolicy is a managed policy attached to no role, user or group', () => {
     const p = t.Resources.CorpusPublisherPolicy!.Properties;
     expect(p.Roles).toBeUndefined();

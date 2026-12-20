@@ -22,10 +22,13 @@ export function assertLiveAwsAllowed(cfg: Guarded): void {
   if (cfg.AWS_SAM_LOCAL) throw new LiveAwsRefused('Live AWS clients are refused under SAM local emulation (AWS_SAM_LOCAL)');
 }
 
+/** Marshalling used for every DynamoDB item (exported so tests round-trip items with exactly these options, P-10). */
+export const DOCUMENT_MARSHALL_OPTIONS = { removeUndefinedValues: true, convertClassInstanceToMap: true } as const;
+
 /** DynamoDB document client for the repositories in ./dynamo.ts. The region comes from the SDK environment. */
 export function createDocumentClient(cfg: Guarded): DynamoDBDocumentClient {
   assertLiveAwsAllowed(cfg);
-  return DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true, convertClassInstanceToMap: true } });
+  return DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { ...DOCUMENT_MARSHALL_OPTIONS } });
 }
 
 /** S3 client for the data and corpus buckets (./s3.ts). Same guard; region from the SDK environment. */
