@@ -28,6 +28,15 @@ case "$(docker info --format '{{.Architecture}}' 2>/dev/null)" in
 esac
 ARCH=(--parameter-overrides "LambdaArchitecture=$LOCAL_ARCH")
 
+# SAM runs with --skip-pull-image (predictable starts); on a first run the Lambda base image is fetched once from the
+# public image gallery (no AWS account call). nodejs26.x is the template's LambdaRuntime default.
+IMG="public.ecr.aws/lambda/nodejs:26-rapid-$LOCAL_ARCH"
+if ! docker image inspect "$IMG" >/dev/null 2>&1; then
+  say "First run: fetching the Lambda base image $IMG (once, about 700 MB)"
+  docker pull "$IMG" > "$STATE/logs/pull.log" 2>&1 || die "could not fetch $IMG (see .ksh-localdev/logs/pull.log)"
+  echo "ok"
+fi
+
 say "sam build (local architecture $LOCAL_ARCH)"
 (cd "$ROOT" && sam build "${ARCH[@]}" > "$STATE/logs/build.log" 2>&1) || die "sam build failed (see .ksh-localdev/logs/build.log)"
 echo "ok"
