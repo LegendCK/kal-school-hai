@@ -65,7 +65,14 @@ echo "ok: Mode B, ready"
 
 say "Web app on http://127.0.0.1:$WEB_PORT"
 KSH_API_TARGET="http://127.0.0.1:$API_PORT" start_bg web "$STATE/logs/web.log" npm run dev:web
-wait_http "http://127.0.0.1:$WEB_PORT/" 60 || fail "the web app did not start (see .ksh-localdev/logs/web.log)"
+# Wait for this run's own Vite to say it is ready: another process answering on the port is not enough.
+for _ in $(seq 1 60); do
+  grep -q "error when starting dev server" "$STATE/logs/web.log" 2>/dev/null && fail "the web app did not start (see .ksh-localdev/logs/web.log)"
+  grep -q "ready in" "$STATE/logs/web.log" 2>/dev/null && break
+  sleep 1
+done
+grep -q "ready in" "$STATE/logs/web.log" 2>/dev/null || fail "the web app did not start (see .ksh-localdev/logs/web.log)"
+wait_http "http://127.0.0.1:$WEB_PORT/" 30 || fail "the web app did not start (see .ksh-localdev/logs/web.log)"
 echo "web-listener $(pid_on_port "$WEB_PORT")" >> "$STATE/pids"
 
 say "Running. Open http://127.0.0.1:$WEB_PORT   (status: npm run aws:status; stop: Ctrl+C here, or npm run aws:stop)"

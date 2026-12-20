@@ -22,7 +22,7 @@
     "dev:server": "tsx scripts/dev-server.ts",
     "dev:server:web": "tsx scripts/dev-server.ts --upload-origin http://127.0.0.1:5173",
     "e2e": "playwright test",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test", "test:e2e:modeb": "playwright test -c playwright.modeb.config.ts",
     "aws:setup": "bash scripts/sam-aws-data/setup.sh",
     "aws:start": "bash scripts/sam-aws-data/start.sh",
     "aws:stop": "bash scripts/sam-aws-data/stop.sh",

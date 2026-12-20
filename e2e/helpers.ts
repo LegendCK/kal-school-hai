@@ -62,6 +62,44 @@ export function countStatusRequests(page: Page) {
   return seen;
 }
 
+/**
+ * Collects the file bytes the browser sends to the upload targets, whichever transport the backend handed out:
+ * a PUT to the local dev server's /local-uploads/ (memory adapters) or a presigned multipart POST straight to S3
+ * (Mode B, the `file` form field). Requests pass through unchanged.
+ */
+export async function captureUploadedFiles(page: Page): Promise<Buffer[]> {
+  const files: Buffer[] = [];
+  await page.route('**/local-uploads/**', async (route) => {
+    if (route.request().method() === 'PUT') files.push(route.request().postDataBuffer() ?? Buffer.alloc(0));
+    await route.continue();
+  });
+  await page.route(/^https:\/\/[a-z0-9.-]+\.s3\.[a-z0-9-]+\.amazonaws\.com\/?$/, async (route) => {
+    const r = route.request();
+    const boundary = /boundary=(?:"([^"]+)"|([^;]+))/.exec(r.headers()['content-type'] ?? '');
+    const body = r.postDataBuffer();
+    if (r.method() === 'POST' && boundary && body) {
+      const file = multipartField(body, boundary[1] ?? boundary[2]!, 'file');
+      if (file) files.push(file);
+    }
+    await route.continue();
+  });
+  return files;
+}
+
+function multipartField(body: Buffer, boundary: string, name: string): Buffer | null {
+  const delim = Buffer.from(`--${boundary}`);
+  let at = body.indexOf(delim);
+  while (at !== -1) {
+    const next = body.indexOf(delim, at + delim.length);
+    if (next === -1) break;
+    const part = body.subarray(at + delim.length + 2, next - 2); // past CRLF after the delimiter, before the CRLF ending the part
+    const split = part.indexOf('\r\n\r\n');
+    if (split !== -1 && new RegExp(`name="${name}"`).test(part.subarray(0, split).toString('latin1'))) return part.subarray(split + 4);
+    at = next;
+  }
+  return null;
+}
+
 /** Picks a class or school type the way a person does: by clicking its visible label (the radio itself is hidden). */
 export async function choose(page: Page, name: string | RegExp) {
   const label = page.locator('label').filter({ has: page.getByRole('radio', { name }) });

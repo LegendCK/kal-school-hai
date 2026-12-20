@@ -4,6 +4,8 @@ dist/
 .aws-sam/
 coverage/
 e2e/.results/
+e2e/.results-modeb/
+e2e/.results-modeb-start.json
 playwright-report/
 .vitest/
 *.tsbuildinfo

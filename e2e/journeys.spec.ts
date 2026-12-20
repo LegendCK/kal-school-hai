@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { ROOT, choose, countStatusRequests, expectNoForbiddenWording, fixtureLines, makePdf, runSample } from './helpers.js';
+import { ROOT, captureUploadedFiles, choose, countStatusRequests, expectNoForbiddenWording, fixtureLines, makePdf, runSample } from './helpers.js';
 
 test('runs in the installed Google Chrome through channel "chrome" (no downloaded browser build)', async ({ browser, browserName }, testInfo) => {
   expect(browserName).toBe('chromium');
@@ -83,11 +83,7 @@ test.describe('J-2 Upload a circular', () => {
     await page.getByRole('button', { name: 'Tomorrow' }).click();
 
     const ticket = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/v1/uploads'));
-    const puts: Buffer[] = [];
-    await page.route('**/local-uploads/**', async (route) => {
-      if (route.request().method() === 'PUT') puts.push(route.request().postDataBuffer() ?? Buffer.alloc(0));
-      await route.continue();
-    });
+    const puts = await captureUploadedFiles(page);
     await page.getByRole('button', { name: 'Check this circular' }).click();
     const body = (await ticket).postDataJSON();
     expect(body.original).toMatchObject({ contentType: 'application/pdf', sizeBytes: pdf.byteLength, pageCount: 1 });
