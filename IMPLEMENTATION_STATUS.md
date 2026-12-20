@@ -214,6 +214,58 @@ Everything below ran on this machine without AWS credentials. Nothing was deploy
 
 **Validation:** typecheck 0 errors; `npx vitest run` 57 files, 1007 passed, 20 todo; `corpus:validate` 0 errors, 0 warnings; `sam validate --lint` valid; `cfn-lint --regions ap-south-1` exit 0.
 
+### Slice 5: owner-run scripts, smoke, local SAM, AWS-12 (20 Dec 2026)
+
+**Owner-run scripts, written and NOT executed:**
+- Each script refuses unless its `KSH_LIVE_AWS_CONFIRM=<script>` is set, refuses under `CI` or `VITEST`, requires `--profile`, and is fixed to `ap-south-1`.
+- Each routes AWS calls through `aws_ro` (read-only) or `aws_rw` (changes the account), against an allow-list in `tests/m2/owner-scripts.test.ts`.
+- Each was run under bash with a recording `aws` stand-in: refused (exit 2) without the confirmation and under CI or tests, and `aws` was never called.
+
+| Script | Reads | Changes |
+| --- | --- | --- |
+| `scripts/audit-iam.sh` (slice 3) | stack resource, roles, attached policies, `simulate-principal-policy`, caller identity | nothing |
+| `scripts/create-budget.sh` | caller identity, `describe-budget` (leaves an existing budget unchanged) | `budgets create-budget`: whole-account monthly cost budget, 10 USD dev / 25 USD prod by default, emails at 50% and 80% actual and 100% forecast; no budget actions |
+| `scripts/deploy-web.sh` | stack outputs | local build and bundle check first, then `s3 sync` (hashed assets immutable, the rest `no-cache`) and one CloudFront invalidation of `/*` |
+
+`deploy-web.sh` writes no `config.json`. The app has no runtime config and always calls the same-origin `/v1`. INFRA 8 still describes a `config.json`, to be corrected in slice 6.
+
+**`scripts/smoke.ts` (`npm run smoke`, T-16):**
+- Implements AWS-01 to AWS-07 over HTTP. These are owner-run with `--base-url` and `KSH_LIVE_AWS_CONFIRM=smoke`, and a local base URL is refused.
+- AWS-12 is an offline comparison of a saved `sam list resources --output json`. SAM-generated roles, permissions, stage and layer versions are allowed, and a conditional alarm that is off is not counted as missing.
+- AWS-08 to AWS-11 are reported SKIPPED, with the owner command printed.
+- **A SKIPPED check never counts as passed:** exit 0 only when all 12 pass, 1 on any FAIL, 2 when anything is skipped.
+- Run here with no deployment: **12 of 12 SKIPPED, 0 passed, exit 2 ("INCOMPLETE")**, no network.
+- Tests (11) use stubbed HTTP:
+  - a deployed-looking stub passes AWS-01 to AWS-07, and non-Lambda runtime headers make AWS-02 and AWS-07 FAIL;
+  - with no sample, AWS-04 to AWS-07 are SKIPPED;
+  - the resource comparison is tested both ways;
+  - the CLI prints 12 SKIPPED and exits 2.
+
+**AWS-12 (local part, `tests/m2/inventory.test.ts`):**
+- INFRA 4 was rewritten from the template: every logical ID, one inventory table. The `OpsTable` TTL is now `expiresAt`, and Admin is documented with no routes.
+- The INFRA 5.1 and 5.2 diagrams were redrawn, with node ids equal to logical IDs. The old diagrams showed Admin routes and Admin grants that do not exist.
+- Tests require: inventory IDs = template IDs; every diagram node is a template resource (plus browser, operator and the manual secret); every function, bucket and table, the API, the distribution and the layer appear in the request-flow diagram.
+- **AWS-12 live (`sam list resources`) remains DEFERRED to M2-live.**
+
+**Local SAM:**
+- `scripts/m2/local-invoke.sh`: removes credentials and config, turns telemetry off, puts the pinned esbuild on PATH, runs `sam build`, then `sam local invoke` of all three functions with `--skip-pull-image`, `--env-vars` and `events/*.json`.
+- `env.local.example.json`: only template-declared variables, `local-*` names, no endpoint, account, Region or credential. The personal `env.local.json` stays git-ignored.
+- `events/`: `health.json`, `admin-health.json`, `process.json`.
+- `tests/m2/local-sam.test.ts` (8) checks all of this statically.
+- **Run (Docker 29.10.2, SAM 1.175.0, no credentials):** build succeeded; all three functions started on the local `nodejs26.x` x86_64 image and stopped at the SAM-local refusal. Public and Admin log `request failed before the app answered … ConfigError … refused under SAM local emulation` and answer the generic 500; Process returns the same error. No image pull and no AWS request.
+- **Small runtime change:** `createHttpHandler` now writes one log line when a request fails before the app answers (`failureLogEntry`). Only configuration and guard refusals include their message; any other error is logged by name only, so no ARN or data reaches the log. The response stays the generic 500. Previously such a failure left no log line. Tests: 2.
+- `lambda-build.test.ts`: the real esbuild bundle test now has a 60 s timeout, because it took 5.0 s under the full parallel suite.
+
+**INFRA 9.1** was rewritten for local SAM: commands, what a local invoke proves, why x86_64 is used locally, and which tools are not used.
+
+**Validation:**
+- typecheck 0 errors;
+- `npx vitest run` 60 files, 1040 passed, 20 todo;
+- `sam validate --lint` valid;
+- `cfn-lint --regions ap-south-1` exit 0;
+- `npm run smoke` 12 SKIPPED, exit 2;
+- `scripts/m2/local-invoke.sh` as above.
+
 ---
 
 ## M5: frontend core (branch `m5-frontend`, from `main` `5969e87`; in progress, local only)

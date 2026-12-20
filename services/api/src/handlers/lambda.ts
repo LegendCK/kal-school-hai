@@ -7,6 +7,8 @@ import { z } from 'zod';
 import type { AppRequest } from '../app.js';
 import type { LogEntry, Logger } from '../adapters/ports.js';
 import { errorResponse, type HttpResponse } from './http.js';
+import { ConfigError } from '../config.js';
+import { LiveAwsRefused } from '../adapters/aws/clients.js';
 
 export interface HttpApiEvent {
   rawPath: string;
@@ -60,7 +62,20 @@ export function toHttpApiResult(r: HttpResponse, extra: Record<string, string>):
  * `/v1/admin/*`, the admin function serves nothing else); other paths get 404 without reaching the app. Any invoke the
  * request started is flushed before the response is returned.
  */
-export function createHttpHandler(getRuntime: () => Promise<HttpRuntime>, serves: (path: string) => boolean) {
+/**
+ * A failure before the app answers (cold start or an unexpected throw) as one log line. The response stays generic.
+ * Only configuration and live-AWS-guard refusals carry their message: those are written by this code and name
+ * settings, never data or secrets. Any other error is logged by name only.
+ */
+export function failureLogEntry(e: unknown, lambdaRequestId: string): LogEntry {
+  const name = (e as { name?: unknown })?.name;
+  const errorName = e instanceof ConfigError ? 'ConfigError' : e instanceof LiveAwsRefused ? 'LiveAwsRefused' : typeof name === 'string' ? name : 'Error';
+  const entry: LogEntry = { msg: 'request failed before the app answered', lambdaRequestId, error: errorName };
+  if (e instanceof ConfigError || e instanceof LiveAwsRefused) entry.detail = e.message;
+  return entry;
+}
+
+export function createHttpHandler(getRuntime: () => Promise<HttpRuntime>, serves: (path: string) => boolean, log: Logger = () => {}) {
   return async (event: HttpApiEvent, context: LambdaContext): Promise<HttpApiResult> => {
     const requestId = context.awsRequestId;
     let rt: HttpRuntime | undefined;
@@ -68,7 +83,8 @@ export function createHttpHandler(getRuntime: () => Promise<HttpRuntime>, serves
     try {
       rt = await getRuntime();
       r = serves(event.rawPath) ? await rt.app.handle(toAppRequest(event, requestId)) : errorResponse(404, 'NOT_FOUND', 'Not found', requestId);
-    } catch {
+    } catch (e) {
+      log(failureLogEntry(e, requestId));
       r = errorResponse(500, 'INTERNAL', 'Something went wrong', requestId);
     } finally {
       await rt?.queue.flush();

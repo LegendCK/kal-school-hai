@@ -12,8 +12,10 @@ import {
   LiveAwsRefused,
   S3UploadSigner,
   createAwsRuntime,
+  ConfigError,
   createHttpHandler,
   createProcessHandler,
+  failureLogEntry,
   loadConfig,
   once,
   toAppRequest,
@@ -102,6 +104,34 @@ describe('createHttpHandler', () => {
     expect((await handler(event('GET', '/v1/health'), ctx())).statusCode).toBe(200);
     expect((await handler(event('GET', '/v1/health'), ctx())).statusCode).toBe(200);
     expect(build).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('start-up failures are logged, the response stays generic', () => {
+  it('a configuration or guard refusal is logged with its message; any other error by name only', () => {
+    expect(failureLogEntry(new ConfigError('Invalid configuration: ADAPTERS: refused under SAM local emulation'), 'r1')).toEqual({
+      msg: 'request failed before the app answered',
+      lambdaRequestId: 'r1',
+      error: 'ConfigError',
+      detail: 'Invalid configuration: ADAPTERS: refused under SAM local emulation',
+    });
+    expect(failureLogEntry(new LiveAwsRefused('refused'), 'r2')).toMatchObject({ error: 'LiveAwsRefused', detail: 'refused' });
+    const leaky = Object.assign(new Error('arn:aws:ssm:test-region-1:123456789012:parameter/secret value=abc'), { name: 'AccessDeniedException' });
+    const e = failureLogEntry(leaky, 'r3');
+    expect(e).toEqual({ msg: 'request failed before the app answered', lambdaRequestId: 'r3', error: 'AccessDeniedException' });
+    expect(JSON.stringify(e)).not.toMatch(/arn:|123456789012|abc/);
+  });
+
+  it('the handler writes one log line for a failed cold start and answers the generic 500', async () => {
+    const log = vi.fn();
+    const handler = createHttpHandler(async () => {
+      throw new ConfigError('Invalid configuration: TABLE_ORDERS missing');
+    }, () => true, log);
+    const r = await handler(event('GET', '/v1/health'), ctx('r9'));
+    expect(r.statusCode).toBe(500);
+    expect(r.body).not.toContain('TABLE_ORDERS');
+    expect(log).toHaveBeenCalledOnce();
+    expect(log.mock.calls[0]![0]).toMatchObject({ lambdaRequestId: 'r9', error: 'ConfigError' });
   });
 });
 

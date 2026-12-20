@@ -18,6 +18,7 @@
     "lint": "eslint .",
     "corpus:validate": "tsx scripts/corpus-validate.ts",
     "corpus:publish": "tsx scripts/corpus-publish.ts",
+    "smoke": "tsx scripts/smoke.ts",
     "dev:server": "tsx scripts/dev-server.ts",
     "dev:server:web": "tsx scripts/dev-server.ts --upload-origin http://127.0.0.1:5173",
     "e2e": "playwright test"

@@ -80,6 +80,6 @@ describe('bundles', () => {
       expect(inputs.some((f) => f.includes('services/api/src/handlers/'))).toBe(true);
       expect(code).toMatch(/export\s*\{[^}]*\bhandler\b/);
       expect(code.length).toBeLessThan(5_000_000);
-    });
+    }, 60_000); // a real esbuild bundle of the API; slow under the full parallel suite
   }
 });

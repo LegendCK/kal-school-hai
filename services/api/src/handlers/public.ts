@@ -9,4 +9,4 @@ const runtime = once(async () => {
   return { ...rt, region: config.AWS_REGION ?? null, runtime: config.AWS_EXECUTION_ENV ?? `node-${process.version}` };
 });
 
-export const handler = createHttpHandler(runtime, (path) => !path.startsWith('/v1/admin/') && path !== '/v1/admin');
+export const handler = createHttpHandler(runtime, (path) => !path.startsWith('/v1/admin/') && path !== '/v1/admin', jsonLineLog);

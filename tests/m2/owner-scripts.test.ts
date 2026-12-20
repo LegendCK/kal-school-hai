@@ -13,8 +13,10 @@ const ROOT = join(import.meta.dirname, '..', '..');
 interface OwnerScript {
   file: string;
   confirm: string;
-  /** Every `aws <service> <command>` the script may run. */
+  /** Every read-only `aws <service> <command>` the script may run (through aws_ro). */
   allowed: string[];
+  /** Every command that changes the account (through aws_rw). Empty for read-only scripts. */
+  writes: string[];
   args: string[];
 }
 
@@ -29,6 +31,21 @@ export const OWNER_SCRIPTS: OwnerScript[] = [
       'iam simulate-principal-policy',
       'sts get-caller-identity',
     ],
+    writes: [],
+    args: ['--profile', 'p', '--stack', 's'],
+  },
+  {
+    file: 'scripts/create-budget.sh',
+    confirm: 'create-budget',
+    allowed: ['sts get-caller-identity', 'budgets describe-budget'],
+    writes: ['budgets create-budget'],
+    args: ['--profile', 'p', '--stage', 'dev', '--email', 'alerts@example.invalid'],
+  },
+  {
+    file: 'scripts/deploy-web.sh',
+    confirm: 'deploy-web',
+    allowed: ['cloudformation describe-stacks'],
+    writes: ['s3 sync', 'cloudfront create-invalidation'],
     args: ['--profile', 'p', '--stack', 's'],
   },
 ];
@@ -49,12 +66,14 @@ function run(script: string, args: string[], extraEnv: Record<string, string>) {
   return { status: r.status, stderr: r.stderr, awsCalled: existsSync(marker) };
 }
 
-/** `aws ...` invocations in a script, following the script's own read-only wrapper. */
-function awsCommands(text: string): string[] {
+/** `aws ...` invocations in a script through its wrapper (aws_ro: read-only, aws_rw: changes the account). */
+function awsCommands(text: string, wrapper: 'aws_ro' | 'aws_rw'): string[] {
   const lines = text.split('\n').filter((l) => !/^\s*#/.test(l));
   const out: string[] = [];
+  const re = new RegExp(`\\b${wrapper}\\s+([a-z0-9-]+)\\s+([a-z0-9-]+)`, 'g');
   for (const l of lines) {
-    for (const m of l.matchAll(/\baws_ro\s+([a-z0-9-]+)\s+([a-z0-9-]+)/g)) out.push(`${m[1]} ${m[2]}`);
+    if (l.includes(`${wrapper}()`)) continue;
+    for (const m of l.matchAll(re)) out.push(`${m[1]} ${m[2]}`);
   }
   return out;
 }
@@ -64,19 +83,24 @@ const bashAvailable = spawnSync('bash', ['-c', 'exit 0']).status === 0;
 describe.each(OWNER_SCRIPTS)('owner-run script $file', (s) => {
   const text = readFileSync(join(ROOT, s.file), 'utf8');
 
-  it('uses only its listed AWS subcommands, through one wrapper fixed to ap-south-1, with an explicit profile', () => {
-    const used = awsCommands(text);
-    expect(used.length).toBeGreaterThan(0);
-    for (const c of used) expect(s.allowed, c).toContain(c);
+  it('uses only its listed AWS subcommands, through wrappers fixed to ap-south-1, with an explicit profile', () => {
+    const reads = awsCommands(text, 'aws_ro');
+    const writes = awsCommands(text, 'aws_rw');
+    expect(reads.length).toBeGreaterThan(0);
+    for (const c of reads) expect(s.allowed, c).toContain(c);
+    expect([...new Set(writes)].sort()).toEqual([...s.writes].sort());
+    // Read-only commands never go through the write wrapper and vice versa.
+    for (const c of reads) expect(c, c).toMatch(/ (get|list|describe|simulate)-/);
     expect(text).toMatch(/REGION="ap-south-1"/);
     expect(text).toMatch(/aws --profile "\$PROFILE" --region "\$REGION"/);
-    // No other direct `aws ` call outside the wrapper definition.
-    const direct = text.split('\n').filter((l) => !/^\s*#/.test(l) && /(^|[\s;(|&])aws\s/.test(l) && !/aws_ro\(\)/.test(l));
+    // No other direct `aws ` call outside the wrapper definitions.
+    const direct = text.split('\n').filter((l) => !/^\s*#/.test(l) && /(^|[\s;(|&])aws\s/.test(l) && !/aws_r[ow]\(\)/.test(l));
     expect(direct).toEqual([]);
   });
 
   it('checks the confirmation and the CI/test refusal before the first AWS call', () => {
-    const firstAws = text.search(/^\s*[A-Z_]+=\$\(aws_ro|^\s*aws_ro /m);
+    const firstAws = text.search(/\$\(aws_r[ow] |^\s*aws_r[ow] |\$\(output |\bnpm run/m);
+    expect(firstAws).toBeGreaterThan(-1);
     expect(text.indexOf(`KSH_LIVE_AWS_CONFIRM:-}" != "${s.confirm}"`)).toBeGreaterThan(-1);
     expect(text.indexOf(`KSH_LIVE_AWS_CONFIRM:-}" != "${s.confirm}"`)).toBeLessThan(firstAws);
     expect(text.indexOf('-n "${CI:-}" || -n "${VITEST:-}"')).toBeLessThan(firstAws);

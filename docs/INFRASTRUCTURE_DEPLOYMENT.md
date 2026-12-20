@@ -44,26 +44,44 @@ Both stacks live in the same account and the **same Indian region** (no multi-re
 
 ## 4. Resource inventory (per stage `<s>`; every item is created by `template.yaml` unless noted)
 
+AWS-12 (local part): `tests/m2/inventory.test.ts` requires the logical IDs in the first column below to equal the template's resources exactly, and every node of the diagrams in §5 to name one of them. Resources SAM generates at deploy time (function roles, Lambda permissions, the HTTP API stage, layer versions, event-invoke configs) are compared live with `sam list resources` (AWS-12 live, owner-run after a deployment).
+
 | Logical ID | Type | Name pattern | Key settings |
 |---|---|---|---|
-| `WebBucket` | `AWS::S3::Bucket` | `ksh-<s>-web-<acct>-<region>` | Block all public access, SSE-S3, TLS-only policy, read only via CloudFront OAC |
-| `DataBucket` | S3 | `ksh-<s>-data-<acct>-<region>` | Block public access, SSE-S3, TLS-only; lifecycle: `uploads/` 1 day, `ocr/` 7 days, abort multipart 1 day; CORS: `POST` from the CloudFront domain only (the origin string is built with the distribution domain output, not a `GetAtt` loop; see audit §5.1) |
-| `CorpusBucket` | S3 | `ksh-<s>-corpus-<acct>-<region>` | Versioned, block public access, SSE-S3, TLS-only, `Retain` |
-| `OrdersTable` | `AWS::DynamoDB::Table` | `ksh-<s>-orders` | PK `pk`/SK `sk`, GSI `gsi1`, on-demand, PITR on, deletion protection (prod) |
-| `VerificationsTable` | DynamoDB | `ksh-<s>-verifications` | PK/SK, on-demand, TTL `expiresAt` |
-| `OpsTable` | DynamoDB | `ksh-<s>-ops` | PK/SK, on-demand, TTL `ttl` |
-| `PublicApiFunction` | `AWS::Serverless::Function` | `ksh-<s>-public-api` | `Runtime: !Ref LambdaRuntime` (default `nodejs26.x`), `arm64`, 512 MB, 15 s, esbuild |
-| `AdminApiFunction` | Serverless::Function | `ksh-<s>-admin-api` | 512 MB, 30 s, `ReservedConcurrentExecutions: 2` |
-| `ProcessFunction` | Serverless::Function | `ksh-<s>-process` | **2048 MB (provisional until the M0.5b benchmark sets it)**, 180 s, `ReservedConcurrentExecutions: 5`, `EventInvokeConfig {MaximumRetryAttempts: 0}`; tesseract worker and `eng`/`hin` traineddata packaged as assets |
-| `HttpApi` | `AWS::Serverless::HttpApi` | `ksh-<s>-api` | Public routes `NONE`; `/v1/admin/*` routes `AWS_IAM`; access log to CloudWatch (no IP/query); stage throttling 20 rps / burst 40 |
-| `WebOac`, `Distribution`, `CachePolicies`, `ResponseHeadersPolicy` | CloudFront | — | Default behaviour → `WebBucket` via OAC; `/v1/*` → `HttpApi` (caching disabled, all methods, forward all viewer headers except `Host`); SPA fallback on the default behaviour only; HTTPS redirect; TLS ≥ 1.2; price class 200 |
-| `BlockAdminFunction` | `AWS::CloudFront::Function` | `ksh-<s>-block-admin` | Viewer-request: 403 JSON for URIs starting `/v1/admin` |
-| Log groups | `AWS::Logs::LogGroup` | `/aws/lambda/ksh-<s>-*`, API access logs | Retention 14 days |
-| `AlertsTopic` | `AWS::SNS::Topic` | `ksh-<s>-alerts` | Email subscription (parameter `AlertEmail`) |
-| Alarms (7) | `AWS::CloudWatch::Alarm` | see §10 | Action: `AlertsTopic` |
+| `WebBucket` | `AWS::S3::Bucket` | `ksh-<s>-web-<acct>-<region>` | Block all public access, SSE-S3, bucket-owner-enforced, read only via CloudFront OAC |
+| `WebBucketPolicy` | `AWS::S3::BucketPolicy` | — | Deny non-TLS; allow `s3:GetObject` to CloudFront for this distribution only (`AWS:SourceArn`) |
+| `DataBucket` | `AWS::S3::Bucket` | `ksh-<s>-data-<acct>-<region>` | Block public access, SSE-S3; lifecycle: `uploads/` 1 day, `ocr/` 7 days, abort multipart 1 day; CORS: `POST` only, from `https://<distribution domain>` only |
+| `DataBucketPolicy` | `AWS::S3::BucketPolicy` | — | Deny non-TLS |
+| `CorpusBucket` | `AWS::S3::Bucket` | `ksh-<s>-corpus-<acct>-<region>` | Versioned, block public access, SSE-S3, `Retain` |
+| `CorpusBucketPolicy` | `AWS::S3::BucketPolicy` | — | Deny non-TLS |
+| `OrdersTable` | `AWS::DynamoDB::Table` | `ksh-<s>-orders` | PK `pk`/SK `sk`, GSI `gsi1`, on-demand, PITR on, `Retain`, deletion protection (prod or `ProtectData=true`) |
+| `VerificationsTable` | `AWS::DynamoDB::Table` | `ksh-<s>-verifications` | PK/SK, on-demand, TTL `expiresAt` |
+| `OpsTable` | `AWS::DynamoDB::Table` | `ksh-<s>-ops` | PK/SK, on-demand, TTL `expiresAt` (the attribute the code writes) |
 | `FlagsParameter` | `AWS::SSM::Parameter` | `/ksh/<s>/flags` | JSON kill switches (§11.3) |
-| `/ksh/<s>/ip-hash-secret` | SSM `SecureString` | created manually (PRE-05) | read by the Lambdas |
-| Monthly budget | **Not in the template** | `scripts/create-budget.sh` | AWS Budgets API (global service) |
+| `OcrRuntimeLayer` | `AWS::Serverless::LayerVersion` | `ksh-<s>-ocr-runtime` | tesseract.js 7.0.0, `@tesseract.js-data/eng` and `hin` 1.0.0, pdfjs-dist 6.5.438 under `/opt/nodejs/node_modules` (on `NODE_PATH`); about 138 MB unzipped |
+| `PublicApiFunction` | `AWS::Serverless::Function` | `ksh-<s>-public-api` | `nodejs26.x` only, `LambdaArchitecture` (default `arm64`), 512 MB, 15 s, esbuild bundle; serves the 17 public routes |
+| `AdminApiFunction` | `AWS::Serverless::Function` | `ksh-<s>-admin-api` | 512 MB, 30 s, reserved concurrency 2; **no routes** until admin #16-#20 are built; IAM: the IP-hash secret only |
+| `ProcessFunction` | `AWS::Serverless::Function` | `ksh-<s>-process` | `ProcessMemorySize` (default 2048 MB), 180 s, reserved concurrency 5, async retries 0, max event age 60 s, `OcrRuntimeLayer` |
+| `HttpApi` | `AWS::Serverless::HttpApi` | `ksh-<s>-api` | 17 public routes; per-route throttling (writes 5/10, reads 10/20), default 20/40; JSON access log without IP or query string |
+| `PublicApiLogGroup`, `AdminApiLogGroup`, `ProcessLogGroup` | `AWS::Logs::LogGroup` | `/aws/lambda/ksh-<s>-<function>` | Retention 14 days |
+| `ApiAccessLogGroup` | `AWS::Logs::LogGroup` | `/ksh/<s>/api-access` | Retention 14 days |
+| `WebOac` | `AWS::CloudFront::OriginAccessControl` | `ksh-<s>-web-oac` | SigV4, always |
+| `BlockAdminFunction` | `AWS::CloudFront::Function` | `ksh-<s>-block-admin` | Viewer request on `/v1/*`: 403 JSON for `/v1/admin` and `/v1/admin/*` |
+| `SpaRewriteFunction` | `AWS::CloudFront::Function` | `ksh-<s>-spa-rewrite` | Viewer request on the default behaviour: extensionless paths serve `/index.html` |
+| `SecurityHeadersPolicy` | `AWS::CloudFront::ResponseHeadersPolicy` | `ksh-<s>-security-headers` | HSTS, `nosniff`, referrer policy, `DENY` framing, CSP, Permissions-Policy |
+| `Distribution` | `AWS::CloudFront::Distribution` | — | Default → `WebBucket` (OAC, managed CachingOptimized); `/v1/*` → `HttpApi` (managed CachingDisabled, AllViewerExceptHostHeader); HTTPS redirect; TLS ≥ 1.2 to the API; price class 200; HTTP/2 and HTTP/3 |
+| `AlertsTopic` | `AWS::SNS::Topic` | `ksh-<s>-alerts` | Email subscription (parameter `AlertEmail`) |
+| `OcrUnavailableMetricFilter`, `DailyCapHitMetricFilter` | `AWS::Logs::MetricFilter` | — | Process log `OCR_UNAVAILABLE`; public log daily-cap hits |
+| `ProcessErrorsAlarm`, `ProcessThrottlesAlarm`, `Api5xxAlarm`, `OcrUnavailableAlarm`, `BedrockFallbackAlarm`, `DailyCapHitAlarm`, `DdbThrottleAlarm` | `AWS::CloudWatch::Alarm` | `ksh-<s>-<alarm>` | Action: `AlertsTopic`; `BedrockFallbackAlarm` only when `EnableBedrock=true` (§10) |
+| `Dashboard` | `AWS::CloudWatch::Dashboard` | `ksh-<s>` | Lambda, API, DynamoDB and alarm widgets |
+| `CorpusPublisherPolicy` | `AWS::IAM::ManagedPolicy` | `ksh-<s>-corpus-publisher` | Least privilege for `corpus:publish`; attached to nothing by the stack (the owner attaches it to an MFA-protected operator role) |
+
+Not in the template:
+
+| Item | Created by | Notes |
+|---|---|---|
+| `/ksh/<s>/ip-hash-secret` | the owner, manually (PRE-05), SSM `SecureString` | read by all three functions |
+| Monthly budget | `scripts/create-budget.sh` (owner-run) | AWS Budgets API |
 
 Not created: VPC, NAT gateway, WAF, Cognito, Step Functions, customer-managed KMS keys, X-Ray (rationale in [TECHNOLOGY_DECISIONS.md](TECHNOLOGY_DECISIONS.md) §8).
 
@@ -89,48 +107,52 @@ Conditions: `TextractOn`, `BedrockOn`, `IsProd`. A template test asserts that, w
 
 ```mermaid
 flowchart LR
-  U[Browser] -->|HTTPS| CF[CloudFront]
-  CF -->|static| WEB[(WebBucket S3)]
-  CF -->|"/v1/*"| API[API Gateway HTTP API]
-  API --> PUB[PublicApiFunction Lambda]
-  API -->|SigV4| ADM[AdminApiFunction Lambda]
-  PUB --> OT[(OrdersTable DynamoDB)]
-  PUB --> VT[(VerificationsTable DynamoDB)]
-  PUB --> XT[(OpsTable DynamoDB)]
-  U -->|presigned POST| DB[(DataBucket S3)]
-  PUB -->|async Invoke| PRC[ProcessFunction Lambda]
-  PRC --> DB
-  PRC --> OT
-  PRC --> VT
-  PRC --> XT
-  PRC -.optional, off by default.-> TX[Textract]
-  PRC -.optional, off by default.-> BR[Bedrock]
-  ADM --> OT
-  ADM --> CB[(CorpusBucket S3)]
-  OP[Operator] -->|"sam deploy / corpus:publish"| CB
+  U[Browser] -->|HTTPS| Distribution[Distribution CloudFront]
+  Distribution -->|static, OAC| WebBucket[(WebBucket S3)]
+  Distribution -->|"/v1/* (admin paths: 403 by BlockAdminFunction)"| HttpApi[HttpApi API Gateway]
+  HttpApi --> PublicApiFunction[PublicApiFunction Lambda]
+  PublicApiFunction --> OrdersTable[(OrdersTable DynamoDB)]
+  PublicApiFunction --> VerificationsTable[(VerificationsTable DynamoDB)]
+  PublicApiFunction --> OpsTable[(OpsTable DynamoDB)]
+  PublicApiFunction -->|presigned links| CorpusBucket[(CorpusBucket S3)]
+  U -->|presigned POST| DataBucket[(DataBucket S3)]
+  PublicApiFunction -->|async Invoke| ProcessFunction[ProcessFunction Lambda]
+  ProcessFunction --> DataBucket
+  ProcessFunction --> OrdersTable
+  ProcessFunction --> VerificationsTable
+  ProcessFunction --> OpsTable
+  ProcessFunction --- OcrRuntimeLayer[OcrRuntimeLayer Tesseract.js eng+hin]
+  AdminApiFunction[AdminApiFunction Lambda, no routes yet]
+  Operator[Operator] -->|corpus:publish| CorpusBucket
+  Operator -->|corpus:publish| OrdersTable
 ```
+
+Textract and Bedrock are not shown: they are off by default, have no IAM grant unless `EnableTextract` or `EnableBedrock` is set, and are not wired into the code.
 
 ### 5.2 IAM boundaries
 
 ```mermaid
 flowchart TB
-  R1[PublicApiRole] -->|read| OT[(orders)]
-  R1 -->|rw| VT[(verifications)]
-  R1 -->|counters| XT[(ops)]
-  R1 -->|uploads/* sign, head, get, delete| DB[(data)]
-  R1 -->|InvokeFunction| F3[ProcessFunction]
-  R2[AdminApiRole] -->|read+write| OT
-  R2 -->|audit+index| XT
-  R2 -->|read| CB[(corpus)]
-  R2 -->|InvokeFunction| F3
-  R3[ProcessRole] -->|read| OT
-  R3 -->|rw| VT
-  R3 -->|read| XT
-  R3 -->|uploads get/delete; ocr rw| DB
-  R3 -.only if EnableTextract.-> TX[Textract]
-  R3 -.only if EnableBedrock.-> BR[Bedrock]
-  R4[Operator principal] -->|execute-api:Invoke /v1/admin/*| API[HTTP API]
+  PublicApiFunction[PublicApiFunction role] -->|read| OrdersTable[(OrdersTable)]
+  PublicApiFunction -->|rw VER#, UPL#, IDEM#| VerificationsTable[(VerificationsTable)]
+  PublicApiFunction -->|counters RL#, CAP#; read INDEX#| OpsTable[(OpsTable)]
+  PublicApiFunction -->|uploads/* put, get, delete; ocr/* get, delete; ready/* get| DataBucket[(DataBucket)]
+  PublicApiFunction -->|orders/* get, presigned| CorpusBucket[(CorpusBucket)]
+  PublicApiFunction -->|InvokeFunction| ProcessFunction
+  PublicApiFunction -->|GetParameter| FlagsParameter[(FlagsParameter SSM)]
+  PublicApiFunction -->|GetParameter| IpHashSecret[(ip-hash-secret SSM, manual)]
+  AdminApiFunction[AdminApiFunction role] -->|GetParameter, only grant| IpHashSecret
+  ProcessFunction -->|GetParameter| IpHashSecret
+  ProcessFunction[ProcessFunction role] -->|read| OrdersTable
+  ProcessFunction -->|get, update VER#| VerificationsTable
+  ProcessFunction -->|read INDEX#| OpsTable
+  ProcessFunction -->|uploads/* get; ocr/* get, put| DataBucket
+  CorpusPublisherPolicy[CorpusPublisherPolicy, unattached] -->|get, put| OrdersTable
+  CorpusPublisherPolicy -->|INDEX#, AUDIT#| OpsTable
+  CorpusPublisherPolicy -->|get, put, list| CorpusBucket
 ```
+
+Exact grants per role: `tests/m2/iam.test.ts` (CS-04). Textract (three text-detection actions) and Bedrock (one in-Region model) are added to the Process role only when their parameters are `true`.
 
 ### 5.3 Deployment pipeline
 
@@ -193,17 +215,20 @@ All buckets deny requests with `aws:SecureTransport = false`. Verification: `scr
 
 Promotion to `prod` is manual from a clean `main` commit tagged `release-N`. CI has no AWS credentials: it runs steps 1–5 only (SAM build needs none).
 
-### 9.1 Local testing with SAM
+### 9.1 Local testing with SAM (no AWS account, no credentials)
 
 | Task | Command | Notes |
 |---|---|---|
-| Invoke a function with a sample event | `sam local invoke ProcessFunction -e events/process-sample.json --env-vars env.local.json` | Needs Docker. `env.local.json` sets `ADAPTERS=memory`, `OCR_PROVIDER=fixture`. Allowed locally only |
-| Run the HTTP API locally | `sam local start-api --env-vars env.local.json` | Same Lambda code behind a local API Gateway emulation; the browser UI can point at it |
-| Everything without Docker | `npm run dev` | Vite + `scripts/dev-server.ts` (same handlers, in-memory adapters) |
-| Rapid cloud iteration | `sam sync --stack-name ksh-dev --watch` | `dev` only |
-| Logs | `sam logs --stack-name ksh-dev --tail` | Evidence during the demo |
+| Validate | `sam validate --lint`; `cfn-lint --regions ap-south-1 -- template.yaml` | Local only |
+| Build | `sam build` | esbuild in source (`samconfig.toml`); needs the repo's `node_modules` (pinned esbuild) |
+| Invoke all three functions | `scripts/m2/local-invoke.sh` | Needs Docker and the `public.ecr.aws/lambda/nodejs:26-x86_64` image already pulled. Removes AWS credentials, uses `--skip-pull-image`, `--env-vars env.local.json` (copy of `env.local.example.json`) and `events/*.json` |
+| Everything without Docker | `npm run dev:server` (+ `npm run dev:web`) | Same app on in-memory adapters, Tesseract.js OCR |
 
-Docker and the `nodejs26.x` image availability are not verified; if absent, use `LambdaRuntime=nodejs24.x` locally or the `npm run dev` path.
+What a local invoke proves: the bundles and the OCR layer load on the `nodejs26.x` image and start-up fails closed. Inside SAM's emulator (`AWS_SAM_LOCAL=true`) the configuration refuses AWS adapters (and in-memory adapters are refused inside Lambda), so every local invoke ends with a logged refusal and **no AWS request**. This is deliberate: SAM injects placeholder credentials and ignores `--container-env-vars`, so without the refusal an SDK call would leave the machine for the public AWS endpoints. Request behaviour is covered by the in-process tests with mocked clients (`tests/m2`).
+
+Local invokes use `LambdaArchitecture=x86_64` (`samconfig.toml`, local sections only): on an x86_64 host the Tesseract WASM aborts under arm64 emulation. The deployment default stays `arm64`; OCR on real arm64 Lambda is verified only after an owner-approved deployment.
+
+Not used: `sam sync`, `sam logs`, `sam deploy` and `sam local start-api` are deployment or AWS-facing tools, or would add an emulator surface with no extra proof; they are not part of M2-local.
 
 ## 10. Monitoring and alarms
 
