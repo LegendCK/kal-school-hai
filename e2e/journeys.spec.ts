@@ -244,6 +244,25 @@ test.describe('J-8 REVIEW_REQUIRED', () => {
   });
 });
 
+test.describe('J-8 REVIEW_REQUIRED: assisted correction', () => {
+  test('sample without its date: the parent types the date; an assisted result appears beside the unchanged one', async ({ page }) => {
+    await runSample(page, 'Sample 7: an order with its date left out');
+    await expect(page.getByTestId('verdict-banner')).toHaveAttribute('data-verdict', 'REVIEW_REQUIRED');
+    await expect(page.locator('[data-reason="REVIEW_MISSING_ISSUE_DATE"]')).toBeVisible();
+    const box = page.getByTestId('assisted-review');
+    await expect(box).toContainText('No one reviews or approves what you type');
+    await box.getByLabel('Issue date, as printed on your copy').fill('2026-12-17');
+    await box.getByRole('button', { name: 'Check again with what I typed' }).click();
+    await expect(box.getByTestId('assisted-banner')).toHaveAttribute('data-verdict', 'MATCH');
+    await expect(box.locator('tr[data-field="issueDate"]')).toContainText('Used only to find the saved order.');
+    await expect(box.locator('[data-warning="W_USER_ENTERED_VALUE_USED"]')).toBeVisible();
+    await expect(page.getByTestId('verdict-banner')).toHaveAttribute('data-verdict', 'REVIEW_REQUIRED');
+    await page.reload();
+    await expect(page.getByTestId('assisted-banner')).toHaveAttribute('data-verdict', 'MATCH');
+    await expectNoForbiddenWording(page);
+  });
+});
+
 test.describe('J-9 NOT_APPLICABLE', () => {
   test('Fixture B checked for Class 10: the order is for other classes, and what it covers is shown', async ({ page }) => {
     await runSample(page, 'Sample 6: an order checked for a class it does not cover');

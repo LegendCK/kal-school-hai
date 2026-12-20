@@ -69,8 +69,8 @@
     "REVIEW_UNSCORED_OCR_DISAGREEMENT": "Two readings of the document disagreed on an important detail.",
     "REVIEW_SCHOOL_TYPE_NEEDED": "The order treats school types differently. Please choose your school type.",
     "REVIEW_EXCEPTION_UNRESOLVED": "The order mentions an exception that may affect your selection. We do not interpret it; please read it in the original.",
-    "REVIEW_USER_ENTRY_CONFLICT": "A value entered by a person differs from what the document shows.",
-    "REVIEW_USER_ENTRY_UNCONFIRMED": "A value entered by a person could not be confirmed from the document.",
+    "REVIEW_USER_ENTRY_CONFLICT": "The value you typed differs from what we read in the document, so we did not use it.",
+    "REVIEW_USER_ENTRY_UNCONFIRMED": "With the value you typed, the details read from your document could not be confirmed against a saved order.",
     "NOT_APPLICABLE_DISTRICT": "The order is for another district.",
     "NOT_APPLICABLE_CLASS": "The order is for other classes.",
     "NOT_APPLICABLE_SCHOOL_CATEGORY": "The order is for another school type.",
@@ -84,7 +84,7 @@
     "W_UPLOAD_COVERS_PART_OF_ORDER": "Your image seems to show only part of the order.",
     "W_BOARD_SCOPE_NOT_CHECKED": "The order names specific boards. This tool does not check boards.",
     "W_SCHOOL_CATEGORY_EXCEPTION_NOTED": "The order also states an exception. It is shown as written; we do not interpret it.",
-    "W_USER_ENTERED_VALUE_USED": "This result uses a value entered by a person, not read from the document."
+    "W_USER_ENTERED_VALUE_USED": "This result uses a value you typed, not one read from the document. We used it only to find the saved order to compare with."
   },
   "error": {
     "VALIDATION_ERROR": "Some of the details were not accepted. Please check the form and try again.",

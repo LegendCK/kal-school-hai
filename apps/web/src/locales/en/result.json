@@ -304,5 +304,32 @@
     },
     "lead": "Reported, not yet checked by us. Not used for verification.",
     "ineligible": "This order is not used to give a verdict."
+  },
+  "assisted": {
+    "title": "Can you read it on your copy?",
+    "intro": "If your copy clearly shows a detail we could not read, for example a handwritten date, you can type it here exactly as printed.",
+    "how": "We use what you type only to find the saved order to compare with. Every other detail still comes from what we read in your document, and the same fixed rules run again straight away. No one reviews or approves what you type, and it does not show that the order was issued.",
+    "noGuess": "Leave it empty if you cannot read it clearly. Please do not guess.",
+    "issueDateLabel": "Issue date, as printed on your copy",
+    "orderNumberLabel": "Reference number, as printed on your copy",
+    "candidates": "We read it as one of: {{values}}",
+    "submit": "Check again with what I typed",
+    "submitting": "Checking again…",
+    "empty": "Type at least one value first.",
+    "invalidDate": "Enter a full date.",
+    "typedTitle": "What you typed, beside what we read",
+    "colRead": "Read from your document",
+    "colTyped": "You typed",
+    "colSaved": "Saved order",
+    "notRead": "not read",
+    "outcome": {
+      "USED": "Used only to find the saved order.",
+      "SAME_AS_DOCUMENT": "Same as what we read. Nothing changed.",
+      "CONFLICTS_WITH_DOCUMENT": "Differs from what we read in your document, so it was not used."
+    },
+    "resultTitle": "Result using what you typed",
+    "resultNote": "The result at the top of this page, from your document alone, has not changed.",
+    "nothingChanged": "What you typed is the same as what we read, so there is nothing new to compare.",
+    "partial": "partly legible: starts {{value}}"
   }
 }

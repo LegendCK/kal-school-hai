@@ -2,7 +2,7 @@
 // enum and pattern changes flow through; objects are not strict, so additive server fields never break the client.
 import { z } from 'zod';
 import { IndexStatus } from './schemas-core.js';
-import { Failure, ProcessingStatus, Query, UploadId, VerificationId, VerificationResult } from '@ksh/shared';
+import { Correction, Failure, ProcessingStatus, Query, UploadId, VerificationId, VerificationResult } from '@ksh/shared';
 
 export const UploadTicket = z.object({
   uploadId: UploadId,
@@ -50,6 +50,28 @@ export const Verification = z.object({
   expiresAt: z.string(),
 });
 export type Verification = z.infer<typeof Verification>;
+
+/**
+ * Assisted review (BACKEND 6.11; `GET /review`, `POST /corrections`). Per field, the value read from the document,
+ * the value the person typed and the saved order's value, kept apart; the assisted result sits beside the OCR-only one.
+ */
+const OcrSide = z.object({ status: z.enum(['FOUND', 'AMBIGUOUS', 'ABSENT']), value: z.string().nullable(), candidates: z.array(z.string()), quote: z.string().nullable(), page: z.number().nullable() }).loose();
+export const ReviewView = z.object({
+  verificationId: VerificationId,
+  fields: z.array(
+    z
+      .object({
+        field: z.enum(['issueDate', 'orderNumber']),
+        ocr: OcrSide.nullable(),
+        userEntered: z.object({ value: z.string(), outcome: z.enum(['USED', 'SAME_AS_DOCUMENT', 'CONFLICTS_WITH_DOCUMENT']) }).loose().nullable(),
+        official: z.object({ orderId: z.string(), value: z.string(), partial: z.boolean() }).loose().nullable(),
+      })
+      .loose(),
+  ),
+  corrections: z.array(Correction),
+  assistedResult: VerificationResult.nullable(),
+});
+export type ReviewView = z.infer<typeof ReviewView>;
 
 // ---- official orders (API 4.1, OrderPublic). Loose objects with only the fields the pages display; a field a page
 // needs and does not get is shown as "not stated", never guessed. ----

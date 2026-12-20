@@ -14,6 +14,7 @@ import type { OrderPublic, Verification } from '../../api/schemas.js';
 import { classLabel, fieldLabel, fieldValueLabel, formatDate, formatInstant, schoolTypeLabel } from '../../lib/format.js';
 import { VERDICT_STYLES, verdictCopyKeys, type VerdictIcon } from '../../lib/verdict.js';
 import { sampleBySha } from '../../samples/samples.js';
+import { AssistedReview } from './AssistedReview.js';
 import { EvidenceDetails, EvidenceSources, HowWeDecided } from './Evidence.js';
 import { OrderCard } from './OrderCard.js';
 import { ReadSummary } from './ReadSummary.js';
@@ -27,7 +28,7 @@ export const ordersKey = (district: string) => ['orders', district] as const;
 type Result = NonNullable<Verification['result']>;
 
 /** The district's saved orders (one shared, cached request), and a map of them by id. */
-function useDistrictOrders(district: string) {
+export function useDistrictOrders(district: string) {
   const api = ordersApi(useApiClient());
   const orders = useQuery({ queryKey: ordersKey(district), queryFn: ({ signal }) => api.districtOrders(district, { signal }), staleTime: 60_000, retry: false });
   const all = new Map<string, OrderPublic>([...(orders.data?.orders ?? []), ...(orders.data?.knownLeads ?? [])].map((o) => [o.orderId, o]));
@@ -45,24 +46,28 @@ function Section({ id, title, children }: { id: string; title: string; children:
   );
 }
 
-export function VerdictBanner({ result }: { result: Result }) {
+/** The verdict banner. `assisted`: the second banner for the result using a typed value (h3, its own ids, labelled). */
+export function VerdictBanner({ result, assisted = false }: { result: Result; assisted?: boolean }) {
   const { t } = useTranslation();
   const style = VERDICT_STYLES[result.verdict];
   const Icon = ICONS[style.icon];
   const keys = verdictCopyKeys(result.verdict);
   const differs = result.verdict === 'CONFLICT' ? [...new Set(result.diffs.map((d) => fieldLabel(t, d.field)).filter((l): l is string => l !== null))] : [];
+  const H = assisted ? 'h3' : 'h2';
+  const titleId = assisted ? 'assisted-verdict-title' : 'verdict-title';
   return (
     <section
-      aria-labelledby="verdict-title"
-      data-testid="verdict-banner"
+      aria-labelledby={titleId}
+      data-testid={assisted ? 'assisted-banner' : 'verdict-banner'}
       data-verdict={result.verdict}
       className={`rounded-xl border-4 p-4 ${BORDER[style.borderPattern]}`}
       style={{ color: style.text, background: style.background, borderColor: style.border }}
     >
-      <h2 id="verdict-title" className="flex items-start gap-2 text-xl font-bold">
+      {assisted ? <p className="mb-1 text-sm font-semibold uppercase">{t('assisted.resultTitle')}</p> : null}
+      <H id={titleId} className="flex items-start gap-2 text-xl font-bold">
         <Icon aria-hidden="true" className="mt-1 size-6 shrink-0" />
         <span>{t(keys.title)}</span>
-      </h2>
+      </H>
       {differs.length ? <p className="mt-2 font-semibold">{t('result.differsOn', { fields: differs.join(', ') })}</p> : null}
       <p className="mt-2">{t(keys.meaning)}</p>
       <p className="mt-2">{t(keys.notMeaning)}</p>
@@ -205,6 +210,8 @@ export function ResultView({ verification, result }: { verification: Verificatio
           </div>
         ) : null}
       </Section>
+
+      {result.verdict === 'REVIEW_REQUIRED' ? <AssistedReview verification={verification} /> : null}
 
       <Section id="selection-title" title={t('result.selectionTitle')}>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
