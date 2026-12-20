@@ -3,13 +3,14 @@
 import { AUTHORITIES, DISTRICTS } from '@ksh/shared';
 import type { TFunction } from 'i18next';
 import type { OrderPublic } from '../api/schemas.js';
+import { currentLang, dateLocale } from './locale.js';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^\d{2}:\d{2}$/;
 
 /** `YYYY-MM-DD` as "21 Dec 2026" (a calendar date, not an instant; formatted in UTC so it never shifts a day). */
-export function formatDate(v: unknown, locale = 'en-IN'): string | null {
+export function formatDate(v: unknown, locale = dateLocale()): string | null {
   if (typeof v !== 'string' || !DATE_RE.test(v)) return null;
   const d = new Date(`${v}T00:00:00Z`);
   if (Number.isNaN(d.getTime())) return null;
@@ -17,7 +18,7 @@ export function formatDate(v: unknown, locale = 'en-IN'): string | null {
 }
 
 /** An ISO instant as "19 Dec 2026" (or with the time) in India time, whatever the device's time zone. */
-export function formatInstant(v: unknown, withTime = false, locale = 'en-IN'): string | null {
+export function formatInstant(v: unknown, withTime = false, locale = dateLocale()): string | null {
   if (typeof v !== 'string') return null;
   const d = new Date(v);
   if (Number.isNaN(d.getTime())) return null;
@@ -26,7 +27,7 @@ export function formatInstant(v: unknown, withTime = false, locale = 'en-IN'): s
 
 export function districtLabel(t: TFunction, v: unknown): string | null {
   if (v === 'OTHER') return t('result.otherDistrict');
-  return typeof v === 'string' && v in DISTRICTS ? DISTRICTS[v as keyof typeof DISTRICTS].nameEn : null;
+  return typeof v === 'string' && v in DISTRICTS ? DISTRICTS[v as keyof typeof DISTRICTS][currentLang() === 'hi' ? 'nameHi' : 'nameEn'] : null;
 }
 
 export function classLabel(t: TFunction, v: unknown): string | null {
@@ -56,7 +57,7 @@ export function schoolCategoriesLabel(t: TFunction, v: unknown): string | null {
 }
 
 export function authorityLabel(v: unknown): string | null {
-  return typeof v === 'string' && v in AUTHORITIES ? AUTHORITIES[v as keyof typeof AUTHORITIES].nameEn : null;
+  return typeof v === 'string' && v in AUTHORITIES ? AUTHORITIES[v as keyof typeof AUTHORITIES][currentLang() === 'hi' ? 'nameHi' : 'nameEn'] : null;
 }
 
 const INSTRUCTIONS = ['CLOSED', 'REVISED_TIMING', 'ONLINE_PERMITTED', 'OTHER'];

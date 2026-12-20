@@ -189,7 +189,7 @@ export function OrderDetailPage({ now = () => new Date() }: { now?: () => Date }
           {t('orderDetail.back')}
         </Link>
       </p>
-      <h1 id="page-title" className="text-[28px] font-bold leading-9 md:text-4xl md:leading-[44px]">
+      <h1 id="page-title" lang={order.data ? 'en' : undefined} className="text-[28px] font-bold leading-9 md:text-4xl md:leading-[44px]">
         {order.data?.titleEn ?? t('page.order')}
       </h1>
       <p className="mb-6 mt-1 text-sm text-muted">{t('notice.outOfDate')}</p>

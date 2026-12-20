@@ -1,9 +1,12 @@
-// M5 slice 8: journeys J-1..J-5 and J-7 exactly as TESTING_STRATEGY 10 lists them, in Google Chrome against the
+// M5 slice 8 (J-1..J-5, J-7) and M6 (J-6, J-8 with the assisted correction, J-9, J-10, about/privacy, EN ⇄ HI):
+// journeys as TESTING_STRATEGY 10 lists them, in Google Chrome against the
 // local stack (dev server + Vite). Results come from the real pipeline (upload, Tesseract.js or the PDF text layer,
 // extraction, engine); the only stubbed responses are the error cases, at the browser's network layer.
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { choose, countStatusRequests, expectNoForbiddenWording, fixtureLines, makePdf, runSample } from './helpers.js';
+import { ROOT, choose, countStatusRequests, expectNoForbiddenWording, fixtureLines, makePdf, runSample } from './helpers.js';
 
 test('runs in the installed Google Chrome through channel "chrome" (no downloaded browser build)', async ({ browser, browserName }, testInfo) => {
   expect(browserName).toBe('chromium');
@@ -308,5 +311,29 @@ test.describe('About and privacy', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Privacy and disclaimer' })).toBeVisible();
     await expect(page.getByRole('main')).toContainText("it does not determine the school's operating status");
     await expectNoForbiddenWording(page);
+  });
+});
+
+test.describe('EN ⇄ HI', () => {
+  test('switch to Hindi, run a sample, read the result in Hindi, reload keeps Hindi, switch back', async ({ page }) => {
+    const hiForbidden = (JSON.parse(readFileSync(join(ROOT, 'tests/lint/forbidden.hi.json'), 'utf8')) as { phrases: string[] }).phrases;
+    await page.goto('/check');
+    await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'हिन्दी' }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'hi');
+    await page.getByRole('button', { name: 'यह नमूना चलाएँ: नमूना 1: शीतलहर के कारण समय का आदेश' }).click();
+    await expect(page.getByTestId('result-view')).toBeVisible({ timeout: 90_000 });
+    const banner = page.getByTestId('verdict-banner');
+    await expect(banner).toHaveAttribute('data-verdict', 'MATCH');
+    await expect(banner).toContainText('हमारे सहेजे गए सरकारी आदेश से मेल खाता है');
+    await expect(page.getByText('यह परिणाम यह तय नहीं करता कि स्कूल चल रहा है या नहीं।')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'जिस सरकारी आदेश से हमने तुलना की' })).toContainText('कक्षाएँ 09:30 बजे के बाद शुरू');
+    const text = await page.locator('body').innerText();
+    for (const p of hiForbidden) expect(text, p).not.toContain(p);
+    await expectNoForbiddenWording(page);
+    await page.reload();
+    await expect(page.getByTestId('verdict-banner')).toContainText('हमारे सहेजे गए सरकारी आदेश से मेल खाता है');
+    await page.getByRole('group', { name: 'भाषा' }).getByRole('button', { name: 'English' }).click();
+    await expect(page.getByTestId('verdict-banner')).toContainText('Matches an official order we have saved');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   });
 });

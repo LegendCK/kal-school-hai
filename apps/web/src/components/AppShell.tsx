@@ -1,10 +1,11 @@
-// Header (with the IndexStatusBadge), footer, skip link and <main id="main"> (FRONTEND 2, 5, 9). The language
-// toggle arrives with Hindi in M6.
+// Header (with the language toggle and the IndexStatusBadge), footer, skip link and <main id="main"> (FRONTEND 2,
+// 5, 9, 11).
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, useLocation } from 'react-router';
 import { DisclaimerBar } from './DisclaimerBar.js';
 import { IndexStatusBadge } from './IndexStatusBadge.js';
+import { LanguageToggle } from './LanguageToggle.js';
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   `inline-flex min-h-11 items-center rounded-lg px-3 text-primary underline-offset-4 hover:underline ${isActive ? 'font-semibold underline' : ''}`;
@@ -25,12 +26,15 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span aria-hidden="true" className="text-hairline">/</span>
             <span>{t('app.name')}</span>
           </Link>
-          <nav aria-label={t('shell.primaryNav')}>
-            <ul className="flex flex-wrap gap-1">
-              <li><NavLink to="/orders" className={navClass}>{t('shell.savedOrders')}</NavLink></li>
-              <li><NavLink to="/about" end className={navClass}>{t('shell.howItWorks')}</NavLink></li>
-            </ul>
-          </nav>
+          <div className="flex flex-wrap items-center gap-2">
+            <nav aria-label={t('shell.primaryNav')}>
+              <ul className="flex flex-wrap gap-1">
+                <li><NavLink to="/orders" className={navClass}>{t('shell.savedOrders')}</NavLink></li>
+                <li><NavLink to="/about" end className={navClass}>{t('shell.howItWorks')}</NavLink></li>
+              </ul>
+            </nav>
+            <LanguageToggle />
+          </div>
           <div className="w-full">
             <IndexStatusBadge />
           </div>

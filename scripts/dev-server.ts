@@ -2,6 +2,7 @@
 // (eng+hin, local and free) reading uploaded pages. No AWS client is ever constructed and no paid OCR provider can be
 // selected. Uploads go to a local endpoint that stands in for the S3 presigned POST. Binds to 127.0.0.1 only.
 // Usage: npm run dev:server [-- --port 8787] [-- --upload-origin http://127.0.0.1:5173] [-- --no-demo-orders]
+//        [-- --rate-per-hour 100]  (default 10, the API's documented limit; raise it locally for long demos)
 // The synthetic demo orders in corpus/demo are loaded unless --no-demo-orders is given (they are labelled as such).
 // With the web app: `npm run dev:server:web` (uploads go through the Vite dev server, same origin).
 import { randomUUID } from 'node:crypto';
@@ -73,6 +74,8 @@ export async function startDevServer(opts: {
   flags?: StaticFlags;
   /** Also load the SYNTHETIC demo orders in corpus/demo (default false; the command line turns it on). */
   demoOrders?: boolean;
+  /** Checks per hour per address (default: the API's documented 10). Local use only: long demos and the e2e suite. */
+  ratePerHour?: number;
   /**
    * Origin the upload URLs point at (default: this server). The web app's dev server passes its own origin so the
    * browser uploads same-origin and Vite forwards `/local-uploads` here. Local addresses only.
@@ -112,7 +115,7 @@ export async function startDevServer(opts: {
   const port = (server.address() as { port: number }).port;
   const flags = opts.flags ?? new StaticFlags({ pause: (opts.env ?? process.env).KSH_PAUSE === '1' });
   const origin = uploadOrigin ?? `http://127.0.0.1:${port}`;
-  const app = await createLocalApp({ config, orders, reader, localUploadBase: `${origin}/local-uploads`, flags, log: opts.log ?? stdoutLog });
+  const app = await createLocalApp({ config, orders, reader, localUploadBase: `${origin}/local-uploads`, flags, log: opts.log ?? stdoutLog, ...(opts.ratePerHour === undefined ? {} : { ratePerHour: opts.ratePerHour }) });
   local = app;
   return {
     server,
@@ -145,6 +148,14 @@ export function uploadCors(path: string | undefined, origin: string | undefined)
   };
 }
 
+/** `--rate-per-hour` value: a whole number from 1 to 10000; anything else is refused. */
+export function parseRate(v: string | undefined): number | undefined {
+  if (v === undefined) return undefined;
+  const n = Number(v);
+  if (!/^\d+$/.test(v) || n < 1 || n > 10_000) throw new Error(`--rate-per-hour must be a whole number from 1 to 10000, got ${v}`);
+  return n;
+}
+
 /** An http origin on this machine (127.0.0.1 or localhost), without a trailing slash; anything else is refused. */
 export function localOrigin(value: string): string {
   const u = new URL(value);
@@ -162,10 +173,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const port = Number(arg('--port') ?? 8787);
   const uploadOrigin = arg('--upload-origin');
   const demoOrders = !process.argv.includes('--no-demo-orders');
-  const app = await startDevServer({ root: join(import.meta.dirname, '..'), port, demoOrders, ...(uploadOrigin ? { uploadOrigin } : {}) });
+  const ratePerHour = parseRate(arg('--rate-per-hour'));
+  const app = await startDevServer({ root: join(import.meta.dirname, '..'), port, demoOrders, ...(ratePerHour ? { ratePerHour } : {}), ...(uploadOrigin ? { uploadOrigin } : {}) });
   const all = await app.orders.listByDistrict('UP-LKO');
   const syn = all.filter((s) => s.order.synthetic).length;
-  console.log(`dev server on http://127.0.0.1:${port} (memory adapters, Tesseract.js OCR, ${all.length - syn} corpus orders${syn ? ` + ${syn} SYNTHETIC demo orders` : ''} loaded)`);
+  console.log(`dev server on http://127.0.0.1:${port} (memory adapters, Tesseract.js OCR, ${all.length - syn} corpus orders${syn ? ` + ${syn} SYNTHETIC demo orders` : ''} loaded, ${ratePerHour ?? 10} checks per hour per address)`);
   const stop = () => void app.close().then(() => process.exit(0));
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

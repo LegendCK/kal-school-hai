@@ -31,7 +31,7 @@ export function OrderCard({ order, headingLevel = 3, link = true }: { order: Ord
 
   return (
     <article className="rounded-xl border border-hairline bg-surface p-4" data-order-id={order.orderId}>
-      <H className="font-semibold">
+      <H className="font-semibold" lang="en">
         {link ? (
           <Link to={`/orders/${encodeURIComponent(order.orderId)}`} className="text-primary underline">
             {order.titleEn}

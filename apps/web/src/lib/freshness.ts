@@ -3,6 +3,7 @@
 // The badge must never report freshness it cannot show: anything unexpected falls to `stale`, `empty` or `error`,
 // never to `current`.
 import type { IndexStatus } from '../api/schemas-core.js';
+import { dateLocale } from './locale.js';
 
 /** The contract's staleness window (OpenAPI IndexStatus.isStale: "older than 24 hours"). */
 export const STALE_AFTER_MS = 24 * 3_600_000;
@@ -28,6 +29,6 @@ export function freshness(input: { data?: IndexStatus | undefined; failed: boole
 }
 
 /** "19 Dec, 3:30 pm" in India time, whatever the device's time zone (FRONTEND 11). */
-export function formatIst(d: Date, locale = 'en-IN'): string {
+export function formatIst(d: Date, locale = dateLocale()): string {
   return new Intl.DateTimeFormat(locale, { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).format(d);
 }

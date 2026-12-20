@@ -26,7 +26,8 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'npm run dev:server:web',
+      // The suite runs more checks than the documented 10 per hour; the limit itself is tested in the unit suites.
+      command: 'npm run dev:server:web -- --rate-per-hour 1000',
       url: 'http://127.0.0.1:8787/v1/health',
       reuseExistingServer: false,
       timeout: 120_000,

@@ -59,3 +59,12 @@ describe('synthetic demo orders', () => {
     await expect(loadCorpus(root, 'dev', '2026-12-20T00:00:00Z', { demo: true })).rejects.toThrow(/must be a synthetic order/);
   });
 });
+
+describe('dev server --rate-per-hour', () => {
+  it('accepts whole numbers from 1 to 10000 and refuses anything else', async () => {
+    const { parseRate } = await import('../../scripts/dev-server.js');
+    expect(parseRate(undefined)).toBeUndefined();
+    expect(parseRate('100')).toBe(100);
+    for (const bad of ['0', '-5', '1.5', 'abc', '10001', '']) expect(() => parseRate(bad), bad).toThrow(/rate-per-hour/);
+  });
+});

@@ -130,7 +130,10 @@
     "privacy": "Privacy",
     "about": "About",
     "aiUse": "How AI is used",
-    "credit": "Built for WeMakeDevs × AWS Winter Hacks 2026. Open source."
+    "credit": "Built for WeMakeDevs × AWS Winter Hacks 2026. Open source.",
+    "language": "Language",
+    "english": "English",
+    "hindi": "हिन्दी"
   },
   "page": {
     "home": "Kal School Hai?",
