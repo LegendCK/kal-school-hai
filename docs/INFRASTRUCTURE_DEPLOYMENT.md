@@ -15,7 +15,7 @@ Identifiers are `PRE-01`..`PRE-12` (renamed from `P-1`..`P-12` on 19 Dec 2026 so
 | PRE-05 | Create the `SecureString` parameter `/ksh/<stage>/ip-hash-secret` (32 random bytes, base64) in the chosen region | IP hashing for rate limits | `aws ssm get-parameter --with-decryption` |
 | PRE-06 | Create the alerts SNS email subscription target (the template creates the topic; the subscription must be confirmed by email) | Alarm delivery | confirmation click |
 | PRE-07 | `scripts/create-budget.sh` (AWS Budgets API; **not** a template resource, because the CloudFormation resource type was reported unavailable in `ap-south-2`) | Spend alerts | Budget visible |
-| PRE-08 | Confirm the Lambda runtime label for `nodejs26.x` in the chosen region (record the console label); else deploy with `LambdaRuntime=nodejs24.x` | Preview runtimes have no SLA | `sam deploy` of the stack, `GET /v1/ready` shows `AWS_Lambda_nodejs26.x` |
+| PRE-08 | Confirm the Lambda runtime label for `nodejs26.x` in the chosen region (record the console label); there is no Node 24 fallback (owner decision, 20 Dec 2026: Node.js 26 is preserved; a runtime change needs owner approval) | Preview runtimes have no SLA | `sam deploy` of the stack, `GET /v1/ready` shows `AWS_Lambda_nodejs26.x` |
 | PRE-09 | **OCR benchmark (M0.5b gate, TESTING §12c)**, then a smoke test on the deployed `ProcessFunction` (needs the M3 provider and the M4 worker, so it is an M4 exit check, not M2) | Default OCR must work on AWS | A sample image reaches `COMPLETE` with `ocrProvider: tesseract` |
 | PRE-10 | Record billing facts (plan, credits and expiry) | Cost model depends on them | Written note |
 | PRE-11 | **Only if enabling Textract:** confirm access in the chosen region with one CLI call | Optional, off by default | CLI call succeeds |
@@ -35,11 +35,11 @@ Both stacks live in the same account and the **same Indian region** (no multi-re
 
 | Layer | Mechanism |
 |---|---|
-| Deploy | `samconfig.toml` per stage: `region = "<code>"`; override with `sam deploy --region`. `scripts/*.sh` read `KSH_REGION` (default from the stage's samconfig) |
+| Deploy | `samconfig.toml` has **no deploy section** in M2-local; the Region is given to `sam deploy` when the owner deploys. The owner-run shell scripts are fixed to `ap-south-1`; TypeScript scripts take the Region from the operator's AWS environment |
 | Template | No region literals. ARNs and hostnames use `${AWS::Region}`, `${AWS::Partition}`, `${AWS::AccountId}`; S3 names include the region |
 | Runtime | Lambdas receive `AWS_REGION` from the platform; SDK clients are built with no explicit region |
-| Frontend | `/config.json` generated at deploy time contains `region` (display only) and `apiBase` (`/v1`) |
-| Lint | ESLint rule and a template test fail on the literals `ap-south-1` and `ap-south-2` outside docs and `samconfig.toml` |
+| Frontend | No runtime config file: the app always calls the same-origin `/v1`; the Region it shows comes from the API's `x-ksh-region` / `deployment.region` |
+| Lint | `tests/lint/boundaries.test.ts` (code and TypeScript scripts) and `tests/m2/template.test.ts` (template, samconfig) fail on Region literals; ESLint is deferred to M3 |
 | Opt-in | If `ap-south-2` is used, PRE-02 must be done before `sam deploy` |
 
 ## 4. Resource inventory (per stage `<s>`; every item is created by `template.yaml` unless noted)
@@ -90,16 +90,18 @@ Not created: VPC, NAT gateway, WAF, Cognito, Step Functions, customer-managed KM
 | Parameter | Default | Meaning |
 |---|---|---|
 | `Stage` | `dev` | `dev` or `prod` |
-| `LambdaRuntime` | `nodejs26.x` | Fallback `nodejs24.x` |
+| `LambdaRuntime` | `nodejs26.x` | Only allowed value (no fallback) |
+| `LambdaArchitecture` | `arm64` | `arm64` or `x86_64`; `samconfig.toml` sets `x86_64` for local invokes only |
+| `ProcessMemorySize` | `2048` | 1024-10240 MB |
 | `AlertEmail` | (required) | SNS subscription |
 | `EnableTextract` | `false` | Adds Textract IAM statements to `ProcessRole` when `true` |
 | `EnableBedrock` | `false` | Adds Bedrock IAM statements when `true` |
-| `BedrockModelId` | `""` | `in.`-prefixed profile ID, only when enabled |
-| `OcrProvider` | `tesseract` | Env for `ProcessFunction` |
+| `BedrockModelId` | `""` | In-Region foundation model id, only when enabled (no cross-Region inference profile) |
+| `OcrProvider` | `tesseract` | Only allowed value |
 | `DailyVerificationCap` | `300` | Env default; SSM flag overrides |
-| `ProtectData` | `true` for prod | Drives `DeletionPolicy` via conditions |
+| `ProtectData` | `false` | `true`, or `Stage=prod`, turns on table deletion protection (`ProtectDataOn`); `OrdersTable` and `CorpusBucket` are always `Retain` |
 
-Conditions: `TextractOn`, `BedrockOn`, `IsProd`. A template test asserts that, with defaults, **no** IAM statement mentions `textract:` or `bedrock:`.
+Conditions: `TextractOn`, `BedrockOn`, `IsProd`, `ProtectDataOn`. A template test (`tests/m2/iam.test.ts`) asserts that, with defaults, **no** IAM statement mentions `textract:` or `bedrock:`.
 
 ## 5. Diagrams
 
@@ -174,10 +176,10 @@ Expressed in SAM as inline `Policies` statements per function (no managed `*Full
 
 | Role | Allow | Conditions / notes |
 |---|---|---|
-| `PublicApiFunction` | DynamoDB `GetItem`, `Query` on `OrdersTable` and its `gsi1`; `GetItem`, `PutItem`, `UpdateItem`, `DeleteItem`, `TransactWriteItems` on `VerificationsTable`; `GetItem`, `UpdateItem` on `OpsTable`; S3 `PutObject` (to sign POST), `GetObject`, `HeadObject`, `DeleteObject` on `DataBucket/uploads/*`; S3 `GetObject` on `CorpusBucket/orders/*` (to presign); `lambda:InvokeFunction` on `ProcessFunction`; `ssm:GetParameter` on `/ksh/<s>/*`; logs (managed by SAM's basic execution) | `dynamodb:LeadingKeys` limits `VerificationsTable` to `VER#*`, `UPL#*`, `IDEM#*` and `OrdersTable` reads to `ORDER#*`, `DISTRICT#*` |
-| `AdminApiFunction` | `GetItem`, `Query`, `PutItem`, `TransactWriteItems` on `OrdersTable`; `GetItem`, `UpdateItem` on `VerificationsTable`; `PutItem`, `GetItem` on `OpsTable`; S3 `GetObject`, `HeadObject` on `CorpusBucket/*`; `lambda:InvokeFunction` on `ProcessFunction`; logs | No access to `DataBucket` |
-| `ProcessFunction` | `GetItem`, `Query` on `OrdersTable`; `GetItem`, `UpdateItem` on `VerificationsTable`; `GetItem` on `OpsTable`; S3 `GetObject`, `DeleteObject` on `DataBucket/uploads/*`; S3 `GetObject`, `PutObject` on `DataBucket/ocr/*`; `ssm:GetParameter`; logs. **Conditional (`!If TextractOn`):** `textract:DetectDocumentText`, `StartDocumentTextDetection`, `GetDocumentTextDetection` (resource `*`, no resource-level scoping). **Conditional (`!If BedrockOn`):** `bedrock:InvokeModel` on the inference-profile and foundation-model ARNs for `BedrockModelId` | By default the role **cannot** call Textract or Bedrock |
-| Operators | A managed policy `ksh-<s>-admin-invoke` (output of the stack): `execute-api:Invoke` on `arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:<apiId>/*/*/v1/admin/*`; S3 `PutObject`, `GetObject`, `ListBucket` on `CorpusBucket`; DynamoDB writes on `OrdersTable`/`OpsTable` for `corpus:publish` | Use an MFA-protected role |
+| `PublicApiFunction` | Orders `GetItem`, `Query` (table and `gsi1`); verifications `GetItem`, `PutItem`, `UpdateItem`, `DeleteItem`; ops `GetItem`, `UpdateItem`; data bucket `uploads/*` Put (to sign POST), Get, Delete, `ocr/*` Get, Delete, `ready/*` Get, `ListBucket`; corpus `orders/*` Get (to presign); `lambda:InvokeFunction` on `ksh-<s>-process`; `ssm:GetParameter` on `flags` and `ip-hash-secret`; logs (SAM basic execution) | `dynamodb:LeadingKeys`: orders `ORDER#*`, `DISTRICT#*`; verifications `VER#*`, `UPL#*`, `IDEM#*`; ops `RL#*`, `CAP#*`, `INDEX#*` |
+| `AdminApiFunction` | `ssm:GetParameter` on `ip-hash-secret` only; logs | No routes and no data access until admin #16-#20 are built |
+| `ProcessFunction` | Orders `GetItem`, `Query`; verifications `GetItem`, `UpdateItem`; ops `GetItem`; data bucket `uploads/*` Get, `ocr/*` Get, Put, `ListBucket`; `lambda:InvokeFunction` on itself (requeue); `ssm:GetParameter` on `ip-hash-secret`; logs. **Conditional (`!If TextractOn`):** `textract:DetectDocumentText`, `StartDocumentTextDetection`, `GetDocumentTextDetection` (resource `*`, no resource-level scoping). **Conditional (`!If BedrockOn`):** `bedrock:InvokeModel` on one in-Region foundation model | `LeadingKeys`: verifications `VER#*`, ops `INDEX#*`. By default the role **cannot** call Textract or Bedrock |
+| Operators | `CorpusPublisherPolicy` (`ksh-<s>-corpus-publisher`, attached to nothing by the stack): orders `GetItem`, `PutItem`; ops `GetItem`, `PutItem` for `INDEX#*`, `AUDIT#*`; corpus `GetObject`, `PutObject`, `ListBucket`. The `execute-api:Invoke` grant for `/v1/admin/*` is added with the admin endpoints | Use an MFA-protected role |
 | CloudFront | OAC grants `s3:GetObject` on `WebBucket` only | Bucket policy conditioned on the distribution ARN (`AWS:SourceArn`) |
 
 All buckets deny requests with `aws:SecureTransport = false`. Verification: `scripts/audit-iam.sh` runs `aws iam simulate-principal-policy` for a list of allow/deny probes (e.g. `PublicApiFunction` **cannot** `dynamodb:PutItem` on `OrdersTable`; `ProcessFunction` **cannot** `textract:DetectDocumentText` by default) and a test fails if a deny probe is allowed.
@@ -193,27 +195,29 @@ All buckets deny requests with `aws:SecureTransport = false`. Verification: `scr
 
 ## 8. Frontend hosting
 
-* `scripts/deploy-web.sh <stage>`: `aws s3 sync apps/web/dist s3://<WebBucket>` with `Cache-Control` (`no-cache` for `index.html` and `config.json`; `public, max-age=31536000, immutable` for hashed assets), writes `config.json` from stack outputs, then `aws cloudfront create-invalidation --paths '/*'`.
-* **`config.json`:** `{ "stage": "prod", "region": "<code>", "apiBase": "/v1", "dataBucketHost": "<bucket>.s3.<region>.amazonaws.com", "maxUploadBytes": 8388608, "maxPages": 1, "district": "UP-LKO" }`. The production build has **no mock mode**; `apiBase` is always the same-origin `/v1`.
+* `scripts/deploy-web.sh --profile <p> --stack <stack>` (owner-run, `KSH_LIVE_AWS_CONFIRM=deploy-web`): builds and checks the bundle locally, reads the stack outputs, `aws s3 sync` with `Cache-Control` (`public, max-age=31536000, immutable` for hashed `assets/`; `no-cache` for everything else), then one `aws cloudfront create-invalidation --paths '/*'`.
+* **No runtime config file.** The production build has **no mock mode** and always calls the same-origin `/v1`; nothing is generated at deploy time.
 * **Security headers** (CloudFront response headers policy): HSTS, `nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self), microphone=(), geolocation=()`, `X-Frame-Options: DENY`, and a CSP: `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://ksh-<s>-data-<acct>-<region>.s3.<region>.amazonaws.com; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'` (names built with `!Sub`, no `GetAtt`).
 * **Domain:** default `*.cloudfront.net`. A custom domain needs ACM in `us-east-1` and DNS (not planned).
 
 ## 9. Deployment process
 
+Steps 1-5 are local and are what M2-local ran. Steps 6-10 contact the live AWS account: they are **owner-run only, each after explicit approval**, and are DEFERRED (M2-live). The exact commands, costs, what stays running and clean-up are in [M2_RUNBOOK.md](M2_RUNBOOK.md).
+
 | Step | Command | Gate |
 |---|---|---|
 | 1 | `npm ci` | lockfile unchanged |
-| 2 | `npm run lint && npm run typecheck && npm test` | green |
-| 3 | `sam validate --lint` and `cfn-lint template.yaml --regions <region>` | no errors (this is also the region-availability check for resource types) |
-| 4 | `npm run build -w apps/web` | bundle budget |
-| 5 | `sam build` | esbuild bundles three functions |
-| 6 | `sam deploy --config-env <stage> --region <region> --parameter-overrides Stage=<stage> AlertEmail=<mail> EnableTextract=false EnableBedrock=false` | **change set reviewed**; `--no-confirm-changeset` is not used for `prod` |
-| 7 | `scripts/deploy-web.sh <stage>` | site reachable at the `DistributionDomain` output |
-| 8 | `npm run corpus:validate && npm run corpus:publish -- --stage <stage>` | eligibility report reviewed |
-| 9 | `npm run smoke -- --stage <stage>` (**AWS-proof smoke**, audit §6) | all checks pass |
-| 10 | (dev) `npm run test:integration`, `npm run test:e2e` | green |
+| 2 | `npm run typecheck && npx vitest run` (ESLint deferred to M3) | green |
+| 3 | `sam validate --lint` and `cfn-lint --regions ap-south-1 -- template.yaml` | no errors |
+| 4 | `npm run build:web && npm run check:web-bundle` | bundle budget (150 kB gzip initial JS) |
+| 5 | `sam build` then `node scripts/m2/check-lambda-build.mjs` | bundles and OCR layer checked |
+| 6 | (owner) `sam deploy --guided` for the first `dev` deploy, Region `ap-south-1`, `EnableTextract=false`, `EnableBedrock=false` | **change set reviewed** |
+| 7 | (owner) `KSH_LIVE_AWS_CONFIRM=deploy-web scripts/deploy-web.sh --profile <p> --stack <stack>` | site reachable at the `DistributionDomain` output |
+| 8 | (owner) `npm run corpus:publish -- --stage <s>` (dry run, with `KSH_ALLOW_LIVE_AWS=1`), then `--apply --actor <name>` | plan reviewed before apply |
+| 9 | (owner) `KSH_LIVE_AWS_CONFIRM=smoke npm run smoke -- --base-url https://<DistributionDomain> ...` | all 12 pass; a SKIPPED check is not a pass |
+| 10 | (owner) `KSH_LIVE_AWS_CONFIRM=audit-iam scripts/audit-iam.sh ...`, `KSH_LIVE_AWS_CONFIRM=create-budget scripts/create-budget.sh ...` | all audit checks pass; budget exists |
 
-Promotion to `prod` is manual from a clean `main` commit tagged `release-N`. CI has no AWS credentials: it runs steps 1–5 only (SAM build needs none).
+CI has no AWS credentials and runs steps 1, 2 and 4 (`.github/workflows/ci.yml`).
 
 ### 9.1 Local testing with SAM (no AWS account, no credentials)
 

@@ -6,11 +6,78 @@ Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** 
 
 ---
 
-## M2: infrastructure, M2-local only (branch `m2-infra`, from `m5-frontend` `c3744bb`; in progress)
+## M2: infrastructure, M2-local only (branch `m2-infra`, from `m5-frontend` `c3744bb`; M2-local complete, awaiting owner review; M2-live DEFERRED, NOT PASSED)
 
 **Owner direction (20 Dec 2026):** the target is **AWS local development only**. M2-local is built and validated with SAM CLI, Docker and local event fixtures, with no AWS credentials. **M2-live and every deployment-dependent check (AWS-01..AWS-12, PRE-08, P-10 on dev) are DEFERRED, not passed.** Deployment scripts may be written and tested with mocks but are never run. Deployment needs separate, explicit owner approval.
 
-### Slice 1: Lambda entry points and AWS adapters (20 Dec 2026, awaiting owner review)
+### M2-local acceptance (20 Dec 2026)
+
+**No AWS account was used.** No AWS credentials were present in any test, build or invoke. No cloud resource was created, changed or deleted, and no deployment, budget, IAM audit, live corpus publish or live smoke ran.
+- One exception is recorded under slice 2: three early local invokes each sent one SSM request to the public endpoint, signed with SAM's placeholder credentials and rejected by AWS. That path is now closed.
+- The only AWS-hosted endpoint contacted on purpose was the public image registry, for the one-time Lambda image pull in the slice 2 preflight. It needs no account.
+
+**Exit criteria:**
+
+| Criterion | Result | Evidence |
+| --- | --- | --- |
+| Node 26 preflight: validate, build, invoke, image, actual Node version, Docker without credentials | PASS | slice 2: `v26.15.1`, `AWS_Lambda_nodejs26.x`, SAM placeholder credentials only |
+| Node 26 arm64 runtime starts (emulated) | PASS | slice 2 fixture on `26-arm64` |
+| Tesseract eng+hin OCR on arm64 | **BLOCKED (emulation)** | the WASM aborts under QEMU on this x86_64 host. Verified on x86_64 instead (9 lines, confidence 92, Hindi correct). Real arm64 is checked only after a deployment |
+| Tesseract eng+hin packaged and loadable from the layer | PASS | `check-lambda-build.mjs` (29 checks); layer pins equal the root lock |
+| `sam validate --lint` | PASS | 1.175.0 |
+| `cfn-lint --regions ap-south-1` | PASS | 1.64.0, exit 0 |
+| `sam build` | PASS | Build Succeeded; sizes in `docs/evidence/toolchain.txt` |
+| No Region literal in template or code | PASS | `template.test.ts`, `boundaries.test.ts` |
+| CS-04 (paid providers off; least privilege per function) | PASS | `iam.test.ts` (16) |
+| CS-05 (concurrency, throttling, lifecycle, retention, alarms, budget not a resource) | PASS | `template.test.ts` |
+| S3 CORS and presigned POST, mocks only | PASS | `template.test.ts` (POST from the distribution only); `upload-contract.test.ts`; `aws-adapters.test.ts` |
+| `scripts/audit-iam.sh` written, guarded, not executed | PASS | `owner-scripts.test.ts` |
+| `corpus:publish` dry-run by default, `--apply` to write | PASS | `corpus-publish.test.ts` |
+| Idempotent: a second publish plans zero writes (mocked client) | PASS | `corpus-publish.test.ts` |
+| P-09 (Ajv `OrderPublic`) | PASS | stored and served forms |
+| P-10 marshalling round trip (local) | PASS | the wire-level DynamoDB fake with production options |
+| P-10 on `dev` (live read-back) | DEFERRED | M2-live |
+| `create-budget.sh`, `deploy-web.sh` written, guarded, not executed | PASS | `owner-scripts.test.ts` |
+| Smoke: deployment checks reported SKIPPED; a skip never counts as passed | PASS | `smoke.test.ts`; `npm run smoke`: 12 SKIPPED, exit 2 |
+| `events/*.json`, `env.local.example.json` (local names only), local SAM instructions | PASS | `local-sam.test.ts`; INFRA 9.1; `docs/M2_RUNBOOK.md` |
+| Local Lambda invocation (Docker + SAM, no credentials, no AWS request) | PASS | `scripts/m2/local-invoke.sh`: all three functions start and stop at the SAM-local refusal |
+| AWS-12, local (documented inventory = template logical IDs) | PASS | `inventory.test.ts` |
+| AWS-01 to AWS-12 against a deployment, PRE-08, AWS-12 live | DEFERRED | M2-live, owner-run after approval |
+| M1, M3, M4 and M5 contracts preserved; M5 healthy | PASS | full vitest; e2e 16 of 16 in Chrome; bundle 146.67 kB gzip (budget 150) |
+
+**Deferred and open items:**
+- M2-live as a whole.
+- OCR on real arm64.
+- The Lambda concurrency quota must be 17 or more for the reserved 5 + 2, otherwise the first deploy fails (runbook 4.3). This is an owner decision if it is lower.
+- `RouteSettings` ordering risk on the first deploy.
+- The indexedAt-versus-zero-writes interpretation (`--refresh-index`), to be confirmed by the owner.
+- Admin endpoints #16-#20 remain deferred, with no routes.
+- ESLint remains deferred to M3.
+
+### Slice 6: full local validation and documentation (20 Dec 2026)
+
+**Validation (portable Node v26.15.1, no AWS credentials):**
+- typecheck: 0 errors;
+- `npx vitest run`: 60 files, 1040 passed, 20 todo, 0 failed;
+- `npm run e2e`: 16 passed in Google Chrome (43.7 s);
+- `npm run build:web`: built; `npm run check:web-bundle`: initial JS 146.67 kB gzip (budget 150 kB);
+- `npm run corpus:validate`: 2 orders, 0 errors, 0 warnings; `npm run corpus:publish -- --stage dev --offline`: 7 DynamoDB items, 0 S3 objects planned, nothing written;
+- `sam validate --lint`: valid; `cfn-lint --regions ap-south-1`: exit 0;
+- `sam build`: succeeded; `check-lambda-build.mjs`: all checks passed;
+- `scripts/m2/local-invoke.sh`: as in slice 5;
+- `npm run smoke`: 12 SKIPPED, exit 2.
+
+**Documentation:**
+- `docs/evidence/toolchain.txt`: M2 versions and results.
+- `docs/M2_RUNBOOK.md` (new): local setup and commands, resource inventory, pre-deployment checks, deployment order, estimated costs (labelled as estimates), what keeps running, and future clean-up.
+- `INFRASTRUCTURE_DEPLOYMENT.md`, brought in line with the implementation:
+  - Region mechanism;
+  - parameters, with no Node 24 fallback;
+  - IAM table;
+  - no runtime `config.json`;
+  - the deployment steps (1-5 local, 6-10 owner-run).
+
+### Slice 1: Lambda entry points and AWS adapters (20 Dec 2026, owner-approved)
 
 These are carried-over prerequisites (T-10, BACKEND 1-3) that `sam build` and `sam local` need. They add no product scope.
 
@@ -110,7 +177,7 @@ Everything below ran on this machine without AWS credentials. Nothing was deploy
   - `tests/m2/upload-contract.test.ts`: 3, real signer to the web form, fields first and file last;
   - SAM-local guard: 1, in `tests/safety/no-live-aws.test.ts`.
 - typecheck 0 errors.
-- `npx vitest run` 54 files, 972 passed, 20 todo, 0 failed, two consecutive runs. One earlier run failed 10 files with "Vitest failed to find the runner" and passed unchanged on re-run; noted as a local flake.
+- `npx vitest run` 54 files, 972 passed, 20 todo, 0 failed, two consecutive runs. One earlier run failed 10 files with "Vitest failed to find the runner" and passed unchanged on re-run. That run started from a lower-case `c:\` working directory, the known Vitest-on-Windows issue recorded under M4 T1; it is not a code fault.
 
 **Safety incident and fix (reported to the owner):**
 - During the first local invokes of the real functions, `--container-env-vars` (meant to point the SDK at a dead local endpoint) turned out to be ignored by `sam local invoke`.
