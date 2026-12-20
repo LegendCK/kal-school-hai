@@ -55,6 +55,7 @@ describe('privacy page', () => {
     for (const k of ['not', 'howLong1', 'howLong2', 'delete', 'logs', 'disclaimer'] as const) expect(main()).toContain(en.privacyPage[k]);
     expect(main()).toContain('7 days');
     expect(main()).toMatch(/erased when that server stops/);
+    expect(main()).toMatch(/Amazon S3 and the result in Amazon DynamoDB, in the AWS Mumbai Region/);
     expect(screen.getByRole('link', { name: en.privacyPage.contact }).getAttribute('href')).toBe('https://github.com/LegendCK/kal-school-hai/issues');
     clean();
   });
