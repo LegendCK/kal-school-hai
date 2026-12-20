@@ -66,6 +66,15 @@ describe('T1 adapter selection fails closed', () => {
     expect(() => loadConfig({ AWS_EXECUTION_ENV: LAMBDA })).toThrow(/refused inside AWS Lambda/);
   });
 
+  it('under SAM local emulation every adapter mode is refused, so a local invoke sends no AWS request', () => {
+    // SAM sets AWS_SAM_LOCAL=true and AWS_EXECUTION_ENV, and injects placeholder credentials.
+    const sam = { AWS_EXECUTION_ENV: LAMBDA, AWS_SAM_LOCAL: 'true' };
+    expect(() => loadConfig({ ...sam, ADAPTERS: 'aws' })).toThrow(/SAM local emulation/);
+    expect(() => loadConfig({ ...sam, ADAPTERS: 'aws', KSH_ALLOW_LIVE_AWS: '1' })).toThrow(/SAM local emulation/);
+    expect(() => loadConfig({ ...sam, ADAPTERS: 'memory' })).toThrow(/refused inside AWS Lambda/);
+    expect(() => createDocumentClient({ ADAPTERS: 'aws', AWS_EXECUTION_ENV: LAMBDA, KSH_ALLOW_LIVE_AWS: undefined, AWS_SAM_LOCAL: 'true' })).toThrow(LiveAwsRefused);
+  });
+
   it('AWS client construction is refused for memory mode and for a hand-built local aws config', () => {
     expect(() => createDocumentClient(loadConfig({}))).toThrow(LiveAwsRefused);
     expect(() => createDocumentClient({ ADAPTERS: 'aws', AWS_EXECUTION_ENV: undefined, KSH_ALLOW_LIVE_AWS: undefined })).toThrow(LiveAwsRefused);

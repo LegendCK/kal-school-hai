@@ -1,0 +1,24 @@
+# SAM CLI configuration (M2-local). Only local commands are configured: validate, build and local invoke/start-api.
+# Deployment settings are deliberately absent until a deployment is approved (see the M2-live runbook).
+version = 0.1
+
+[default.global.parameters]
+beta_features = false
+
+[default.validate.parameters]
+lint = true
+
+[default.build.parameters]
+# esbuild runs in the source tree so it resolves the workspace packages from the repository; SAM's npm step then
+# installs nothing for the functions (infra/functions/package.json has no dependencies).
+build_in_source = true
+cached = false
+parallel = false
+
+# Local runs use x86_64: this development machine is x86_64, and under arm64 emulation the Tesseract.js WASM engine
+# aborts. Deployment keeps the template default (arm64); OCR on real arm64 is checked only after a deployment.
+[default.local_invoke.parameters]
+parameter_overrides = "Stage=dev AlertEmail=alerts@example.invalid LambdaArchitecture=x86_64"
+
+[default.local_start_api.parameters]
+parameter_overrides = "Stage=dev AlertEmail=alerts@example.invalid LambdaArchitecture=x86_64"

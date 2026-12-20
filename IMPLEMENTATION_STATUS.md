@@ -51,6 +51,82 @@ These are carried-over prerequisites (T-10, BACKEND 1-3) that `sam build` and `s
   - Data-bucket CORS for the browser's POST (slice 2, T-04).
   - `retainUploads` and `dailyCap` flags (still only `pause`).
 
+### Slice 2: SAM template, Lambda packaging and local runtime (20 Dec 2026)
+
+Everything below ran on this machine without AWS credentials. Nothing was deployed. No cloud resource was created, changed or deleted.
+
+**Preflight (reported separately from template validation), SAM CLI 1.175.0, Docker Desktop 29.10.2, x86_64 host:**
+
+| Check | Result |
+| --- | --- |
+| `sam validate --lint`, disposable `nodejs26.x` arm64 fixture | PASS |
+| `sam build`, esbuild `Target: node26` | PASS |
+| `public.ecr.aws/lambda/nodejs:26-arm64` and `26-x86_64` images available | PASS. The pull needed Docker set to IPv4 only, because IPv6 to the registry's CDN was reset. |
+| `sam local invoke` of the fixture: Node, architecture, environment | PASS: `v26.15.1`, `AWS_Lambda_nodejs26.x`. `NODE_PATH` includes `/opt/nodejs/node_modules`. |
+| Credentials inside the container | Only SAM's placeholder values. No user credentials (`noaws` wrapper: credential variables unset, config files pointed at nothing, `SAM_CLI_TELEMETRY=0`). |
+| OCR layer, x86_64 (native) | PASS. A synthetic eng+hin image gave 9 lines, mean confidence 92, Hindi read correctly. pdf.js text extraction passed. |
+| OCR layer, arm64 under QEMU emulation | **BLOCKED (emulation).** The Tesseract WASM aborts with every core variant. pdf.js passed. To be confirmed on real arm64 Lambda only after an owner-approved deployment. |
+
+**Template (`template.yaml`) and packaging:**
+
+- Three functions: Public, Admin and Process.
+  - Runtime is a parameter that allows only `nodejs26.x`. There is no Node 24 fallback.
+  - Architecture is a parameter: `arm64` by default, `x86_64` allowed. `samconfig.toml` overrides it to `x86_64` only for `local_invoke` and `local_start_api`, because of the emulation result above.
+- `AdminApiFunction`:
+  - no events and no routes;
+  - its IAM is `ssm:GetParameter` on the IP-hash secret only;
+  - CloudFront returns 403 for `/v1/admin` and `/v1/admin/*` (a CloudFront function, executed in tests).
+- `ProcessFunction`:
+  - memory is a parameter (default 2048, range 1024-10240);
+  - 180 s timeout, reserved concurrency 5, async retries 0, maximum event age 60 s.
+- The 17 HTTP API routes equal the app's routes (test). Each route has throttling.
+- No Region literal anywhere: names use `${AWS::Region}` and `${AWS::URLSuffix}`.
+- Textract and Bedrock permissions exist only behind `EnableTextract` and `EnableBedrock`, both off by default.
+- Storage:
+  - three buckets, each with public access block, SSE-S3, bucket-owner-enforced ownership and a TLS-only policy;
+  - data bucket lifecycle: uploads 1 day, ocr 7 days;
+  - the data bucket's CORS allows only POST, only from the distribution's origin;
+  - the corpus bucket is versioned and retained.
+- Three DynamoDB tables:
+  - `OpsTable` TTL attribute is `expiresAt`, matching the code; `INFRASTRUCTURE_DEPLOYMENT.md` said `ttl`, to be corrected in slice 6;
+  - `OrdersTable` has PITR on, is retained, and has deletion protection through a parameter.
+- Logs (14 days), 7 alarms, a dashboard, and an SNS email topic.
+- Packaging:
+  - Functions are bundled by SAM's esbuild builder in source (`build_in_source`), so SAM never runs `npm install` for the unpublished `@ksh/*` workspaces.
+  - `esbuild` 0.28.2 is pinned as a root dev dependency.
+  - `MainFields: module,main` gives bundles with no run-time `require()` of Node built-ins. SAM's `--banner=js=` flag syntax is rejected by esbuild 0.28, so the Banner property is not used.
+- `OcrRuntimeLayer` (`infra/layers/ocr-runtime`) carries tesseract.js 7.0.0, `@tesseract.js-data/eng` and `hin` 1.0.0, and pdfjs-dist 6.5.438. The pins equal the API workspace and the root lock (test).
+  - `tesseract.ts` and `pdf-text.ts` now load these through `createRequire`, so the layer's `NODE_PATH` resolves them.
+  - Local behaviour is unchanged (M3 and API tests pass).
+  - SAM's `--production` install still adds a Windows `canvas` binary to the layer. It is inert on Lambda: pdf.js works without canvas (verified).
+- Sizes after `sam build` (`scripts/m2/check-lambda-build.mjs`, 29 checks passed): each function about 5.8 MB, layer 138.1 MB, ProcessFunction plus layer 143.9 MB, within the 250 MB unzipped limit.
+
+**Validation:**
+- `sam validate --lint`: PASS.
+- `cfn-lint 1.64.0 --regions ap-south-1`: exit 0.
+- `sam build`: succeeded.
+- New tests:
+  - `tests/m2/template.test.ts` and `tests/m2/lambda-build.test.ts`: 30;
+  - `tests/m2/upload-contract.test.ts`: 3, real signer to the web form, fields first and file last;
+  - SAM-local guard: 1, in `tests/safety/no-live-aws.test.ts`.
+- typecheck 0 errors.
+- `npx vitest run` 54 files, 972 passed, 20 todo, 0 failed, two consecutive runs. One earlier run failed 10 files with "Vitest failed to find the runner" and passed unchanged on re-run; noted as a local flake.
+
+**Safety incident and fix (reported to the owner):**
+- During the first local invokes of the real functions, `--container-env-vars` (meant to point the SDK at a dead local endpoint) turned out to be ignored by `sam local invoke`.
+- Public, Admin and Process each sent one SSM request to the public AWS endpoint. The requests were signed with SAM's placeholder credentials, and AWS rejected them as an invalid security token.
+- No user credentials and no account were involved. Nothing was created, and nothing is chargeable.
+- A Docker `--internal` network did not block egress on this Docker Desktop, and `--docker-network none` is refused by SAM.
+- **Fix:** SAM sets `AWS_SAM_LOCAL=true` in its container.
+  - `loadConfig` now refuses `ADAPTERS=aws` when it is set, and `assertLiveAwsAllowed` refuses to build clients when it is set.
+  - Memory adapters were already refused inside Lambda.
+  - So a local invoke stops at cold start, before any AWS client exists.
+- Re-verified with `--skip-pull-image` (no registry contact):
+  - all three functions start on Node 26 with the built bundles;
+  - Process returns `ADAPTERS=aws is refused under SAM local emulation`;
+  - Public and Admin return the generic 500.
+- Local invokes therefore prove packaging, runtime and fail-closed start-up. Request behaviour is proven by the in-process tests with mocked clients.
+
 ---
 
 ## M5: frontend core (branch `m5-frontend`, from `main` `5969e87`; in progress, local only)

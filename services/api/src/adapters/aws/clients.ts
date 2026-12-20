@@ -8,17 +8,18 @@ import type { Config } from '../../config.js';
 /**
  * The only place that constructs live AWS SDK clients (checked by tests/safety/no-live-aws.test.ts).
  * Fails closed: a client is built only for ADAPTERS=aws, and outside Lambda only with the user's deliberate
- * KSH_ALLOW_LIVE_AWS=1. loadConfig enforces the same rule; this check also covers a hand-built Config.
+ * KSH_ALLOW_LIVE_AWS=1, and never inside the SAM CLI's local emulator (AWS_SAM_LOCAL). loadConfig enforces the same rule; this check also covers a hand-built Config.
  */
 export class LiveAwsRefused extends Error {}
 
-type Guarded = Pick<Config, 'ADAPTERS' | 'AWS_EXECUTION_ENV' | 'KSH_ALLOW_LIVE_AWS'>;
+type Guarded = Pick<Config, 'ADAPTERS' | 'AWS_EXECUTION_ENV' | 'KSH_ALLOW_LIVE_AWS'> & Partial<Pick<Config, 'AWS_SAM_LOCAL'>>;
 
 export function assertLiveAwsAllowed(cfg: Guarded): void {
   if (cfg.ADAPTERS !== 'aws') throw new LiveAwsRefused(`AWS clients are not built when ADAPTERS=${cfg.ADAPTERS}`);
   if (!cfg.AWS_EXECUTION_ENV && cfg.KSH_ALLOW_LIVE_AWS !== '1') {
     throw new LiveAwsRefused('Live AWS clients outside AWS Lambda need the user-controlled opt-in KSH_ALLOW_LIVE_AWS=1');
   }
+  if (cfg.AWS_SAM_LOCAL) throw new LiveAwsRefused('Live AWS clients are refused under SAM local emulation (AWS_SAM_LOCAL)');
 }
 
 /** DynamoDB document client for the repositories in ./dynamo.ts. The region comes from the SDK environment. */

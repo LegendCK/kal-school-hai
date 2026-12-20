@@ -22,6 +22,8 @@ export const Env = z
     KSH_ALLOW_LIVE_AWS: z.string().optional(),
     AWS_REGION: z.string().optional(),
     AWS_EXECUTION_ENV: z.string().optional(),
+    // Set to 'true' by the SAM CLI inside its local Lambda emulation container (sam local invoke / start-api).
+    AWS_SAM_LOCAL: z.string().optional(),
     TABLE_ORDERS: z.string().optional(),
     TABLE_VERIFICATIONS: z.string().optional(),
     TABLE_OPS: z.string().optional(),
@@ -69,6 +71,11 @@ export const Env = z
         path: ['ADAPTERS'],
         message: 'ADAPTERS=aws outside AWS Lambda would reach the live AWS account; refused unless the user deliberately sets KSH_ALLOW_LIVE_AWS=1',
       });
+    }
+    if (e.ADAPTERS === 'aws' && e.AWS_SAM_LOCAL) {
+      // SAM's emulator injects placeholder credentials and does not pass endpoint overrides through, so AWS SDK calls
+      // would leave the machine for the public AWS endpoints. Local invokes stop here, before any client exists.
+      ctx.addIssue({ code: 'custom', path: ['ADAPTERS'], message: 'ADAPTERS=aws is refused under SAM local emulation (AWS_SAM_LOCAL): no AWS request leaves a local invoke' });
     }
   });
 export type Config = z.infer<typeof Env>;

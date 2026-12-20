@@ -83,7 +83,9 @@ export class TesseractReader {
 
   private start(): Promise<TWorker> {
     return (this.worker ??= (async () => {
-      const { createWorker, OEM } = (await import('tesseract.js')) as TesseractModule;
+      // Loaded through Node's resolver (not an ESM import) so that, in Lambda, the copy in the OCR layer
+      // (/opt/nodejs/node_modules, on NODE_PATH) is found; bundlers leave this call alone (M2 packaging).
+      const { createWorker, OEM } = require('tesseract.js') as TesseractModule;
       const dir = await mkdtemp(join(tmpdir(), 'ksh-tessdata-'));
       this.langDir = dir;
       await Promise.all(this.langs.map((l) => copyFile(traineddataPath(l), join(dir, `${l}.traineddata.gz`))));

@@ -29,8 +29,10 @@ let pdfjs: Promise<PdfJs> | null = null;
 
 const load = () =>
   (pdfjs ??= (async () => {
-    const lib = (await import('pdfjs-dist/legacy/build/pdf.mjs')) as PdfJs;
+    // Resolved through Node's resolver so that, in Lambda, the copy in the OCR layer (/opt/nodejs/node_modules, on
+    // NODE_PATH) is found; importing by file URL also keeps bundlers from inlining pdf.js (M2 packaging).
     const require = createRequire(import.meta.url);
+    const lib = (await import(pathToFileURL(require.resolve('pdfjs-dist/legacy/build/pdf.mjs')).href)) as PdfJs;
     lib.GlobalWorkerOptions.workerSrc = pathToFileURL(require.resolve('pdfjs-dist/legacy/build/pdf.worker.mjs')).href;
     return lib;
   })());

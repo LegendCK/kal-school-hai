@@ -1,0 +1,845 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  Kal School Hai? - one stage (ksh-<stage>): CloudFront, S3, HTTP API, three Lambda functions, DynamoDB, CloudWatch.
+  Resource inventory and IAM in docs/INFRASTRUCTURE_DEPLOYMENT.md sections 4 and 6. No region is written here: the
+  stack runs in the region it is deployed to. M2-local: validated and built locally only, never deployed.
+
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, prod]
+  LambdaRuntime:
+    Type: String
+    Default: nodejs26.x
+    AllowedValues: [nodejs26.x]
+    Description: Node.js 26 (owner decision; no fallback runtime in M2).
+  LambdaArchitecture:
+    Type: String
+    Default: arm64
+    AllowedValues: [arm64, x86_64]
+    Description: >-
+      arm64 (Graviton) for deployment. Local SAM runs on an x86_64 machine override this to x86_64 (samconfig.toml):
+      under arm64 emulation the Tesseract.js WASM engine aborts, while the same package runs natively on x86_64.
+  ProcessMemorySize:
+    Type: Number
+    Default: 2048
+    MinValue: 1024
+    MaxValue: 10240
+    Description: ProcessFunction memory in MB. Provisional until measured on a deployment.
+  AlertEmail:
+    Type: String
+    AllowedPattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    Description: Email address subscribed to the alerts topic.
+  EnableTextract:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Adds only the Textract text-detection actions to ProcessFunction. Off by default.
+  EnableBedrock:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Adds Bedrock InvokeModel for BedrockModelId to ProcessFunction. Off by default.
+  BedrockModelId:
+    Type: String
+    Default: ''
+    Description: Inference profile id, only when EnableBedrock is true.
+  OcrProvider:
+    Type: String
+    Default: tesseract
+    AllowedValues: [tesseract]
+    Description: Only the free local engine (Tesseract.js) is wired for deployment.
+  DailyVerificationCap:
+    Type: Number
+    Default: 300
+    MinValue: 1
+  ProtectData:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Deletion protection on the tables (always on for prod).
+
+Conditions:
+  IsProd: !Equals [!Ref Stage, prod]
+  TextractOn: !Equals [!Ref EnableTextract, 'true']
+  BedrockOn: !Equals [!Ref EnableBedrock, 'true']
+  ProtectDataOn: !Or [!Condition IsProd, !Equals [!Ref ProtectData, 'true']]
+
+Globals:
+  Function:
+    Runtime: !Ref LambdaRuntime
+    Architectures: [!Ref LambdaArchitecture]
+    CodeUri: infra/functions/
+    PropagateTags: true
+    Tags:
+      Project: KalSchoolHai
+      Stage: !Ref Stage
+    Environment:
+      Variables:
+        STAGE: !Ref Stage
+        ADAPTERS: aws
+        TABLE_ORDERS: !Ref OrdersTable
+        TABLE_VERIFICATIONS: !Ref VerificationsTable
+        TABLE_OPS: !Ref OpsTable
+        BUCKET_DATA: !Ref DataBucket
+        BUCKET_CORPUS: !Ref CorpusBucket
+        PROCESS_FUNCTION_NAME: !Sub 'ksh-${Stage}-process'
+        IP_HASH_SECRET_PARAM: !Sub '/ksh/${Stage}/ip-hash-secret'
+        OCR_PROVIDER: !Ref OcrProvider
+        OCR_PROVIDER_FALLBACK: none
+        ENABLE_TEXTRACT: !Ref EnableTextract
+        ENABLE_BEDROCK: !Ref EnableBedrock
+        TESSERACT_LANGS: eng+hin
+        DAILY_VERIFICATION_CAP: !Ref DailyVerificationCap
+        LOG_LEVEL: INFO
+        NODE_OPTIONS: --enable-source-maps
+
+Resources:
+  # ---------------------------------------------------------------- storage
+  WebBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BucketName: !Sub 'ksh-${Stage}-web-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      OwnershipControls: { Rules: [{ ObjectOwnership: BucketOwnerEnforced }] }
+      BucketEncryption: { ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 } }] }
+      Tags: [{ Key: Project, Value: KalSchoolHai }, { Key: Stage, Value: !Ref Stage }]
+
+  WebBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WebBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt WebBucket.Arn, !Sub '${WebBucket.Arn}/*']
+            Condition: { Bool: { 'aws:SecureTransport': 'false' } }
+          - Sid: CloudFrontReadOnly
+            Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub '${WebBucket.Arn}/*'
+            Condition:
+              StringEquals: { 'AWS:SourceArn': !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}' }
+
+  DataBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BucketName: !Sub 'ksh-${Stage}-data-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      OwnershipControls: { Rules: [{ ObjectOwnership: BucketOwnerEnforced }] }
+      BucketEncryption: { ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 } }] }
+      LifecycleConfiguration:
+        Rules:
+          - { Id: expire-uploads, Status: Enabled, Prefix: uploads/, ExpirationInDays: 1 }
+          - { Id: expire-ocr, Status: Enabled, Prefix: ocr/, ExpirationInDays: 7 }
+          - { Id: abort-multipart, Status: Enabled, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 } }
+      CorsConfiguration:
+        CorsRules:
+          - AllowedMethods: [POST]
+            AllowedOrigins: [!Sub 'https://${Distribution.DomainName}']
+            AllowedHeaders: ['*']
+            ExposedHeaders: [ETag]
+            MaxAge: 600
+      Tags: [{ Key: Project, Value: KalSchoolHai }, { Key: Stage, Value: !Ref Stage }]
+
+  DataBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DataBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt DataBucket.Arn, !Sub '${DataBucket.Arn}/*']
+            Condition: { Bool: { 'aws:SecureTransport': 'false' } }
+
+  CorpusBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub 'ksh-${Stage}-corpus-${AWS::AccountId}-${AWS::Region}'
+      VersioningConfiguration: { Status: Enabled }
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      OwnershipControls: { Rules: [{ ObjectOwnership: BucketOwnerEnforced }] }
+      BucketEncryption: { ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 } }] }
+      Tags: [{ Key: Project, Value: KalSchoolHai }, { Key: Stage, Value: !Ref Stage }]
+
+  CorpusBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref CorpusBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt CorpusBucket.Arn, !Sub '${CorpusBucket.Arn}/*']
+            Condition: { Bool: { 'aws:SecureTransport': 'false' } }
+
+  # ---------------------------------------------------------------- database (DATABASE_SCHEMA 4-6)
+  OrdersTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub 'ksh-${Stage}-orders'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+        - { AttributeName: gsi1pk, AttributeType: S }
+        - { AttributeName: gsi1sk, AttributeType: S }
+      KeySchema: [{ AttributeName: pk, KeyType: HASH }, { AttributeName: sk, KeyType: RANGE }]
+      GlobalSecondaryIndexes:
+        - IndexName: gsi1
+          KeySchema: [{ AttributeName: gsi1pk, KeyType: HASH }, { AttributeName: gsi1sk, KeyType: RANGE }]
+          Projection: { ProjectionType: ALL }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+      DeletionProtectionEnabled: !If [ProtectDataOn, true, false]
+      Tags: [{ Key: Project, Value: KalSchoolHai }, { Key: Stage, Value: !Ref Stage }]
+
+  VerificationsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      TableName: !Sub 'ksh-${Stage}-verifications'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{ AttributeName: pk, AttributeType: S }, { AttributeName: sk, AttributeType: S }]
+      KeySchema: [{ AttributeName: pk, KeyType: HASH }, { AttributeName: sk, KeyType: RANGE }]
+      TimeToLiveSpecification: { AttributeName: expiresAt, Enabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: false }
+      DeletionProtectionEnabled: !If [ProtectDataOn, true, false]
+      Tags: [{ Key: Project, Value: KalSchoolHai }, { Key: Stage, Value: !Ref Stage }]
+
+  OpsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      TableName: !Sub 'ksh-${Stage}-ops'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{ AttributeName: pk, AttributeType: S }, { AttributeName: sk, AttributeType: S }]
+      KeySchema: [{ AttributeName: pk, KeyType: HASH }, { AttributeName: sk, KeyType: RANGE }]
+      # The counters store their expiry in `expiresAt` (DynamoOpsRepository), the same attribute as the other tables.
+      TimeToLiveSpecification: { AttributeName: expiresAt, Enabled: true }
+      DeletionProtectionEnabled: !If [ProtectDataOn, true, false]
+      Tags: [{ Key: Project, Value: KalSchoolHai }, { Key: Stage, Value: !Ref Stage }]
+
+  FlagsParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '/ksh/${Stage}/flags'
+      Type: String
+      Description: Runtime kill switches (INFRASTRUCTURE_DEPLOYMENT 11.3); read with a 60 s cache.
+      Value: '{"pause":false,"bedrockEnabled":false,"dailyCap":300,"retainUploads":false}'
+
+  # ---------------------------------------------------------------- functions
+  # Tesseract.js (worker script, WASM core, English and Hindi traineddata) and pdf.js load files by path at run time,
+  # so they are shipped as packages in a layer (/opt/nodejs/node_modules, on NODE_PATH) and kept out of the bundles.
+  OcrRuntimeLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: !Sub 'ksh-${Stage}-ocr-runtime'
+      Description: tesseract.js 7.0.0, @tesseract.js-data eng and hin 1.0.0, pdfjs-dist 6.5.438
+      ContentUri: infra/layers/ocr-runtime/
+      CompatibleRuntimes: [!Ref LambdaRuntime]
+      # JavaScript and WASM only, so one build serves both architectures (the optional native canvas package is never loaded).
+      CompatibleArchitectures: [arm64, x86_64]
+      RetentionPolicy: Delete
+    Metadata:
+      BuildMethod: nodejs26.x
+      BuildArchitecture: arm64
+
+  PublicApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties: { LogGroupName: !Sub '/aws/lambda/ksh-${Stage}-public-api', RetentionInDays: 14 }
+
+  AdminApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties: { LogGroupName: !Sub '/aws/lambda/ksh-${Stage}-admin-api', RetentionInDays: 14 }
+
+  ProcessLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties: { LogGroupName: !Sub '/aws/lambda/ksh-${Stage}-process', RetentionInDays: 14 }
+
+  ApiAccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties: { LogGroupName: !Sub '/ksh/${Stage}/api-access', RetentionInDays: 14 }
+
+  PublicApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'ksh-${Stage}-public-api'
+      Description: Public API (anonymous routes); never serves /v1/admin.
+      Handler: public.handler
+      MemorySize: 512
+      Timeout: 15
+      LoggingConfig: { LogGroup: !Ref PublicApiLogGroup, LogFormat: Text }
+      Policies:
+        - Statement:
+            - Sid: OrdersRead
+              Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Query]
+              Resource: [!GetAtt OrdersTable.Arn, !Sub '${OrdersTable.Arn}/index/gsi1']
+              Condition: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['ORDER#*', 'DISTRICT#*'] } }
+            - Sid: VerificationsReadWrite
+              Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem]
+              Resource: !GetAtt VerificationsTable.Arn
+              Condition: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['VER#*', 'UPL#*', 'IDEM#*'] } }
+            - Sid: OpsCountersAndIndex
+              Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+              Resource: !GetAtt OpsTable.Arn
+              Condition: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['RL#*', 'CAP#*', 'INDEX#*'] } }
+            - Sid: UploadsSignReadDelete
+              Effect: Allow
+              Action: [s3:PutObject, s3:GetObject, s3:DeleteObject]
+              Resource: !Sub '${DataBucket.Arn}/uploads/*'
+            - Sid: OcrReadDelete
+              Effect: Allow
+              Action: [s3:GetObject, s3:DeleteObject]
+              Resource: !Sub '${DataBucket.Arn}/ocr/*'
+            - Sid: ReadinessProbe
+              Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub '${DataBucket.Arn}/ready/*'
+            # Without ListBucket, S3 answers 403 instead of 404 for a missing key, and deletePrefix lists keys.
+            - Sid: DataList
+              Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt DataBucket.Arn
+            - Sid: SavedCopyLinks
+              Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub '${CorpusBucket.Arn}/orders/*'
+            - Sid: StartWorker
+              Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:ksh-${Stage}-process'
+            - Sid: FlagsAndSecret
+              Effect: Allow
+              Action: ssm:GetParameter
+              Resource:
+                - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/ksh/${Stage}/flags'
+                - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/ksh/${Stage}/ip-hash-secret'
+      Events:
+        Health: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: GET, Path: /v1/health } }
+        Ready: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: GET, Path: /v1/ready } }
+        IndexStatus: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/v1/districts/{districtCode}/index-status' } }
+        Uploads: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /v1/uploads } }
+        CreateVerification: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /v1/verifications } }
+        VerificationStatus: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/v1/verifications/{verificationId}/status' } }
+        GetVerification: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/v1/verifications/{verificationId}' } }
+        DeleteVerification: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: DELETE, Path: '/v1/verifications/{verificationId}' } }
+        VerificationOcr: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/v1/verifications/{verificationId}/ocr' } }
+        VerificationEvidence: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/v1/verifications/{verificationId}/evidence' } }
+        DistrictOrders: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/v1/districts/{districtCode}/orders' } }
+        GetOrder: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/v1/orders/{orderId}' } }
+        OrderHistory: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/v1/orders/{orderId}/history' } }
+        OrderSuperseding: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/v1/orders/{orderId}/superseding' } }
+        SourceFile: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/v1/orders/{orderId}/sources/{sourceId}/file' } }
+        Corrections: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: '/v1/verifications/{verificationId}/corrections' } }
+        Review: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/v1/verifications/{verificationId}/review' } }
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: esm
+        Target: node26
+        Platform: node
+        OutExtension: ['.js=.mjs']
+        Minify: true
+        Sourcemap: true
+        # Loaded from the OCR layer at run time (see OcrRuntimeLayer); never bundled.
+        External: [tesseract.js, pdfjs-dist, '@tesseract.js-data/eng', '@tesseract.js-data/hin']
+        # Prefer each package's ES module build: the CommonJS builds would call require() for Node built-ins, which an
+        # ES module bundle cannot do (checked by tests/m2/lambda-build.test.ts).
+        MainFields: module,main
+        EntryPoints: [public.ts]
+
+  # Admin endpoints #16-#20 are deferred (P1): no route is attached and the function only reads the IP-hash secret
+  # its cold start needs. Permissions grow only with real admin functionality.
+  AdminApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'ksh-${Stage}-admin-api'
+      Description: Admin API (AWS_IAM); no routes until admin endpoints are built.
+      Handler: admin.handler
+      MemorySize: 512
+      Timeout: 30
+      ReservedConcurrentExecutions: 2
+      LoggingConfig: { LogGroup: !Ref AdminApiLogGroup, LogFormat: Text }
+      Policies:
+        - Statement:
+            - Sid: SecretOnly
+              Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/ksh/${Stage}/ip-hash-secret'
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: esm
+        Target: node26
+        Platform: node
+        OutExtension: ['.js=.mjs']
+        Minify: true
+        Sourcemap: true
+        # Loaded from the OCR layer at run time (see OcrRuntimeLayer); never bundled.
+        External: [tesseract.js, pdfjs-dist, '@tesseract.js-data/eng', '@tesseract.js-data/hin']
+        # Prefer each package's ES module build: the CommonJS builds would call require() for Node built-ins, which an
+        # ES module bundle cannot do (checked by tests/m2/lambda-build.test.ts).
+        MainFields: module,main
+        EntryPoints: [admin.ts]
+
+  ProcessFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'ksh-${Stage}-process'
+      Description: Verification worker (asynchronous invoke); Tesseract.js OCR from the layer.
+      Handler: process.handler
+      MemorySize: !Ref ProcessMemorySize
+      Timeout: 180
+      ReservedConcurrentExecutions: 5
+      Layers: [!Ref OcrRuntimeLayer]
+      LoggingConfig: { LogGroup: !Ref ProcessLogGroup, LogFormat: Text }
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0
+        MaximumEventAgeInSeconds: 60
+      Policies:
+        - Statement:
+            - Sid: OrdersRead
+              Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Query]
+              Resource: [!GetAtt OrdersTable.Arn, !Sub '${OrdersTable.Arn}/index/gsi1']
+              Condition: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['ORDER#*', 'DISTRICT#*'] } }
+            - Sid: VerificationsUpdate
+              Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+              Resource: !GetAtt VerificationsTable.Arn
+              Condition: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['VER#*'] } }
+            - Sid: IndexMetaRead
+              Effect: Allow
+              Action: dynamodb:GetItem
+              Resource: !GetAtt OpsTable.Arn
+              Condition: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['INDEX#*'] } }
+            - Sid: UploadsRead
+              Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub '${DataBucket.Arn}/uploads/*'
+            - Sid: OcrReadWrite
+              Effect: Allow
+              Action: [s3:GetObject, s3:PutObject]
+              Resource: !Sub '${DataBucket.Arn}/ocr/*'
+            - Sid: DataList
+              Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt DataBucket.Arn
+            # A retryable storage failure re-queues the job (worker retry, at most maxAttempts).
+            - Sid: RequeueSelf
+              Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:ksh-${Stage}-process'
+            - Sid: SecretOnly
+              Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/ksh/${Stage}/ip-hash-secret'
+        - !If
+          - TextractOn
+          - Statement:
+              - Sid: TextractTextDetectionOnly
+                Effect: Allow
+                Action: [textract:DetectDocumentText, textract:StartDocumentTextDetection, textract:GetDocumentTextDetection]
+                Resource: '*'
+          - !Ref AWS::NoValue
+        - !If
+          - BedrockOn
+          - Statement:
+              - Sid: BedrockInvokeConfiguredModel
+                Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockModelId}'
+                  - !Sub 'arn:${AWS::Partition}:bedrock:*::foundation-model/*'
+          - !Ref AWS::NoValue
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: esm
+        Target: node26
+        Platform: node
+        OutExtension: ['.js=.mjs']
+        Minify: true
+        Sourcemap: true
+        # Loaded from the OCR layer at run time (see OcrRuntimeLayer); never bundled.
+        External: [tesseract.js, pdfjs-dist, '@tesseract.js-data/eng', '@tesseract.js-data/hin']
+        # Prefer each package's ES module build: the CommonJS builds would call require() for Node built-ins, which an
+        # ES module bundle cannot do (checked by tests/m2/lambda-build.test.ts).
+        MainFields: module,main
+        EntryPoints: [process.ts]
+
+  # ---------------------------------------------------------------- API
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Name: !Sub 'ksh-${Stage}-api'
+      AccessLogSettings:
+        DestinationArn: !GetAtt ApiAccessLogGroup.Arn
+        # Request id, route, status and latency only: no source IP, no query string, no user agent.
+        Format: '{"requestId":"$context.requestId","routeKey":"$context.routeKey","status":"$context.status","responseLatency":"$context.responseLatency","integrationLatency":"$context.integrationLatency","time":"$context.requestTime"}'
+      DefaultRouteSettings: { ThrottlingRateLimit: 20, ThrottlingBurstLimit: 40 }
+      RouteSettings:
+        'POST /v1/uploads': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 }
+        'POST /v1/verifications': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 }
+        'POST /v1/verifications/{verificationId}/corrections': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 }
+        'DELETE /v1/verifications/{verificationId}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 }
+        'GET /v1/health': { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 }
+        'GET /v1/ready': { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 }
+        'GET /v1/districts/{districtCode}/index-status': { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 }
+        'GET /v1/districts/{districtCode}/orders': { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 }
+        'GET /v1/verifications/{verificationId}/status': { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 }
+        'GET /v1/verifications/{verificationId}': { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 }
+        'GET /v1/verifications/{verificationId}/ocr': { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 }
+        'GET /v1/verifications/{verificationId}/evidence': { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 }
+        'GET /v1/verifications/{verificationId}/review': { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 }
+        'GET /v1/orders/{orderId}': { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 }
+        'GET /v1/orders/{orderId}/history': { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 }
+        'GET /v1/orders/{orderId}/superseding': { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 }
+        'GET /v1/orders/{orderId}/sources/{sourceId}/file': { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 }
+      Tags:
+        Project: KalSchoolHai
+        Stage: !Ref Stage
+
+  # ---------------------------------------------------------------- CloudFront
+  WebOac:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub 'ksh-${Stage}-web-oac'
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  BlockAdminFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub 'ksh-${Stage}-block-admin'
+      AutoPublish: true
+      FunctionConfig: { Comment: 403 for /v1/admin at the edge, Runtime: cloudfront-js-2.0 }
+      FunctionCode: |
+        function handler(event) {
+          var uri = event.request.uri;
+          if (uri === '/v1/admin' || uri.indexOf('/v1/admin/') === 0) {
+            return {
+              statusCode: 403,
+              statusDescription: 'Forbidden',
+              headers: { 'content-type': { value: 'application/json; charset=utf-8' }, 'cache-control': { value: 'no-store' } },
+              body: { encoding: 'text', data: '{"error":{"code":"FORBIDDEN","message":"Not available"}}' }
+            };
+          }
+          return event.request;
+        }
+
+  # SPA fallback on the web behaviour only (a distribution-wide error page would also rewrite API 403/404 answers).
+  SpaRewriteFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub 'ksh-${Stage}-spa-rewrite'
+      AutoPublish: true
+      FunctionConfig: { Comment: Serve index.html for app routes, Runtime: cloudfront-js-2.0 }
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          var last = request.uri.split('/').pop();
+          if (last.indexOf('.') === -1) { request.uri = '/index.html'; }
+          return request;
+        }
+
+  SecurityHeadersPolicy:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub 'ksh-${Stage}-security-headers'
+        SecurityHeadersConfig:
+          StrictTransportSecurity: { AccessControlMaxAgeSec: 31536000, IncludeSubdomains: true, Override: true }
+          ContentTypeOptions: { Override: true }
+          ReferrerPolicy: { ReferrerPolicy: strict-origin-when-cross-origin, Override: true }
+          FrameOptions: { FrameOption: DENY, Override: true }
+          ContentSecurityPolicy:
+            Override: true
+            ContentSecurityPolicy: !Sub "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://ksh-${Stage}-data-${AWS::AccountId}-${AWS::Region}.s3.${AWS::Region}.${AWS::URLSuffix}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+        CustomHeadersConfig:
+          Items:
+            - { Header: Permissions-Policy, Value: 'camera=(self), microphone=(), geolocation=()', Override: true }
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: !Sub 'ksh-${Stage}'
+        Enabled: true
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_200
+        DefaultRootObject: index.html
+        Origins:
+          - Id: web
+            DomainName: !GetAtt WebBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt WebOac.Id
+            S3OriginConfig: { OriginAccessIdentity: '' }
+          - Id: api
+            DomainName: !Sub '${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
+            CustomOriginConfig: { OriginProtocolPolicy: https-only, OriginSSLProtocols: [TLSv1.2] }
+        DefaultCacheBehavior:
+          TargetOriginId: web
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # managed CachingOptimized
+          ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+          FunctionAssociations: [{ EventType: viewer-request, FunctionARN: !GetAtt SpaRewriteFunction.FunctionMetadata.FunctionARN }]
+        CacheBehaviors:
+          - PathPattern: /v1/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+            Compress: true
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # managed CachingDisabled
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac # managed AllViewerExceptHostHeader
+            ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+            FunctionAssociations: [{ EventType: viewer-request, FunctionARN: !GetAtt BlockAdminFunction.FunctionMetadata.FunctionARN }]
+        ViewerCertificate: { CloudFrontDefaultCertificate: true }
+      Tags: [{ Key: Project, Value: KalSchoolHai }, { Key: Stage, Value: !Ref Stage }]
+
+  # ---------------------------------------------------------------- monitoring (INFRASTRUCTURE_DEPLOYMENT 10)
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub 'ksh-${Stage}-alerts'
+      Subscription: [{ Protocol: email, Endpoint: !Ref AlertEmail }]
+      Tags: [{ Key: Project, Value: KalSchoolHai }, { Key: Stage, Value: !Ref Stage }]
+
+  OcrUnavailableMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref ProcessLogGroup
+      FilterPattern: '{ $.msg = "verification" && $.failureCode = "OCR_UNAVAILABLE" }'
+      MetricTransformations: [{ MetricNamespace: !Sub 'KSH/${Stage}', MetricName: OcrUnavailable, MetricValue: '1', DefaultValue: 0 }]
+
+  DailyCapHitMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref PublicApiLogGroup
+      FilterPattern: '{ $.msg = "request" && $.errorCode = "DAILY_CAPACITY_REACHED" }'
+      MetricTransformations: [{ MetricNamespace: !Sub 'KSH/${Stage}', MetricName: DailyCapHit, MetricValue: '1', DefaultValue: 0 }]
+
+  ProcessErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'ksh-${Stage}-process-errors'
+      AlarmDescription: Verification worker crashed.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref ProcessFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+
+  ProcessThrottlesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'ksh-${Stage}-process-throttles'
+      AlarmDescription: Reserved concurrency reached (the cost guard is working).
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions: [{ Name: FunctionName, Value: !Ref ProcessFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+
+  Api5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'ksh-${Stage}-api-5xx'
+      AlarmDescription: Backend failures behind the HTTP API.
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions: [{ Name: ApiId, Value: !Ref HttpApi }, { Name: Stage, Value: $default }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+
+  OcrUnavailableAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'ksh-${Stage}-ocr-unavailable'
+      AlarmDescription: The OCR engine failed for a verification.
+      Namespace: !Sub 'KSH/${Stage}'
+      MetricName: OcrUnavailable
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+
+  BedrockFallbackAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: BedrockOn
+    Properties:
+      AlarmName: !Sub 'ksh-${Stage}-bedrock-fallback'
+      AlarmDescription: Bedrock answers fell back to rules (only when Bedrock is enabled).
+      Namespace: !Sub 'KSH/${Stage}'
+      MetricName: BedrockFallback
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+
+  DailyCapHitAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'ksh-${Stage}-daily-cap-hit'
+      AlarmDescription: The daily verification cap was reached (demand or abuse).
+      Namespace: !Sub 'KSH/${Stage}'
+      MetricName: DailyCapHit
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+
+  DdbThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'ksh-${Stage}-dynamodb-throttle'
+      AlarmDescription: DynamoDB throttled reads or writes on any table.
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      Metrics:
+        - Id: total
+          Expression: SUM(METRICS())
+          Label: Throttle events
+          ReturnData: true
+        - { Id: ordersRead, ReturnData: false, MetricStat: { Period: 300, Stat: Sum, Metric: { Namespace: AWS/DynamoDB, MetricName: ReadThrottleEvents, Dimensions: [{ Name: TableName, Value: !Ref OrdersTable }] } } }
+        - { Id: ordersWrite, ReturnData: false, MetricStat: { Period: 300, Stat: Sum, Metric: { Namespace: AWS/DynamoDB, MetricName: WriteThrottleEvents, Dimensions: [{ Name: TableName, Value: !Ref OrdersTable }] } } }
+        - { Id: verificationsRead, ReturnData: false, MetricStat: { Period: 300, Stat: Sum, Metric: { Namespace: AWS/DynamoDB, MetricName: ReadThrottleEvents, Dimensions: [{ Name: TableName, Value: !Ref VerificationsTable }] } } }
+        - { Id: verificationsWrite, ReturnData: false, MetricStat: { Period: 300, Stat: Sum, Metric: { Namespace: AWS/DynamoDB, MetricName: WriteThrottleEvents, Dimensions: [{ Name: TableName, Value: !Ref VerificationsTable }] } } }
+        - { Id: opsRead, ReturnData: false, MetricStat: { Period: 300, Stat: Sum, Metric: { Namespace: AWS/DynamoDB, MetricName: ReadThrottleEvents, Dimensions: [{ Name: TableName, Value: !Ref OpsTable }] } } }
+        - { Id: opsWrite, ReturnData: false, MetricStat: { Period: 300, Stat: Sum, Metric: { Namespace: AWS/DynamoDB, MetricName: WriteThrottleEvents, Dimensions: [{ Name: TableName, Value: !Ref OpsTable }] } } }
+
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub 'ksh-${Stage}'
+      DashboardBody: !Sub |
+        {"widgets":[
+          {"type":"metric","x":0,"y":0,"width":12,"height":6,"properties":{"title":"Worker invocations and errors","region":"${AWS::Region}","stat":"Sum","period":300,
+            "metrics":[["AWS/Lambda","Invocations","FunctionName","${ProcessFunction}"],[".","Errors",".","."],[".","Throttles",".","."]]}},
+          {"type":"metric","x":12,"y":0,"width":12,"height":6,"properties":{"title":"Worker duration (ms)","region":"${AWS::Region}","stat":"p90","period":300,
+            "metrics":[["AWS/Lambda","Duration","FunctionName","${ProcessFunction}"]]}},
+          {"type":"metric","x":0,"y":6,"width":12,"height":6,"properties":{"title":"API requests and errors","region":"${AWS::Region}","stat":"Sum","period":300,
+            "metrics":[["AWS/ApiGateway","Count","ApiId","${HttpApi}","Stage","$default"],[".","4xx",".",".",".","."],[".","5xx",".",".",".","."]]}},
+          {"type":"metric","x":12,"y":6,"width":12,"height":6,"properties":{"title":"OCR unavailable and daily cap","region":"${AWS::Region}","stat":"Sum","period":900,
+            "metrics":[["KSH/${Stage}","OcrUnavailable"],[".","DailyCapHit"]]}}
+        ]}
+
+  # ---------------------------------------------------------------- operator access (not attached to anyone)
+  # What `corpus:publish` needs: order and index writes, and saved copies in the corpus bucket. An operator attaches it
+  # to an MFA-protected role. The execute-api statement for /v1/admin/* is added with the admin endpoints.
+  CorpusPublisherPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub 'ksh-${Stage}-corpus-publisher'
+      Description: Least privilege for corpus:publish (orders, index metadata, corpus bucket).
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: OrdersWrite
+            Effect: Allow
+            Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem, dynamodb:UpdateItem]
+            Resource: [!GetAtt OrdersTable.Arn, !Sub '${OrdersTable.Arn}/index/gsi1']
+          - Sid: IndexMetaAndAudit
+            Effect: Allow
+            Action: [dynamodb:GetItem, dynamodb:PutItem]
+            Resource: !GetAtt OpsTable.Arn
+            Condition: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['INDEX#*', 'AUDIT#*'] } }
+          - Sid: CorpusObjects
+            Effect: Allow
+            Action: [s3:GetObject, s3:PutObject]
+            Resource: !Sub '${CorpusBucket.Arn}/*'
+          - Sid: CorpusList
+            Effect: Allow
+            Action: s3:ListBucket
+            Resource: !GetAtt CorpusBucket.Arn
+
+Outputs:
+  DistributionDomain:
+    Description: Site and API address (https://<domain>/, /v1 behind it).
+    Value: !GetAtt Distribution.DomainName
+  DistributionId:
+    Value: !Ref Distribution
+  ApiId:
+    Value: !Ref HttpApi
+  WebBucketName:
+    Value: !Ref WebBucket
+  DataBucketName:
+    Value: !Ref DataBucket
+  CorpusBucketName:
+    Value: !Ref CorpusBucket
+  OrdersTableName:
+    Value: !Ref OrdersTable
+  VerificationsTableName:
+    Value: !Ref VerificationsTable
+  OpsTableName:
+    Value: !Ref OpsTable
+  AlertsTopicArn:
+    Value: !Ref AlertsTopic
+  CorpusPublisherPolicyArn:
+    Value: !Ref CorpusPublisherPolicy
