@@ -51,12 +51,15 @@ export interface PublishPlan {
 export class CorpusInvalid extends Error {}
 
 /** Reads corpus/orders and the saved originals, and applies the shared write-time validation. */
-export function readCorpus(root: string, stage: Stage, today: string): CorpusInput {
-  const dir = join(root, 'corpus', 'orders');
-  const raw = readdirSync(dir)
-    .filter((f) => f.endsWith('.json'))
-    .sort()
-    .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as unknown);
+export function readCorpus(root: string, stage: Stage, today: string, opts: { demo?: boolean } = {}): CorpusInput {
+  if (opts.demo && stage !== 'dev') throw new CorpusInvalid('the SYNTHETIC demo orders are published to dev only');
+  const read = (dir: string) =>
+    readdirSync(dir)
+      .filter((f) => f.endsWith('.json'))
+      .sort()
+      .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as unknown);
+  // Demo orders (corpus/demo) are SYNTHETIC; validateCorpus requires their syn- ids and refuses them on prod.
+  const raw = [...read(join(root, 'corpus', 'orders')), ...(opts.demo ? read(join(root, 'corpus', 'demo')) : [])];
   return checkCorpus(raw, stage, today, (key) => {
     const p = join(root, 'corpus', 'sources', key.replace(/^orders\//, ''));
     return existsSync(p) ? new Uint8Array(readFileSync(p)) : null;

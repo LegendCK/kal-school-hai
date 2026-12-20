@@ -95,6 +95,16 @@ Globals:
         DAILY_VERIFICATION_CAP: !Ref DailyVerificationCap
         LOG_LEVEL: INFO
         NODE_OPTIONS: --enable-source-maps
+        # Mode B only (ADAPTERS=sam-aws-data under SAM Local; docs/M2_HYBRID_PLAN.md). Declared so SAM's --env-vars can
+        # set them locally (it overrides declared variables only). Always empty here: the deployed app ignores empty
+        # values and refuses Mode B and these settings outside SAM Local (tests/modeb).
+        KSH_LOCAL_LAMBDA_ENDPOINT: ''
+        KSH_EXPECTED_ACCOUNT_ID: ''
+        KSH_EXPECTED_REGION: ''
+        KSH_EXPECTED_ROLE_NAME: ''
+        KSH_RATE_PER_HOUR: ''
+        AWS_EC2_METADATA_DISABLED: ''
+        FLAGS_PARAM: ''
 
 Resources:
   # ---------------------------------------------------------------- storage

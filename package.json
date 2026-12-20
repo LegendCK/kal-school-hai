@@ -21,7 +21,13 @@
     "smoke": "tsx scripts/smoke.ts",
     "dev:server": "tsx scripts/dev-server.ts",
     "dev:server:web": "tsx scripts/dev-server.ts --upload-origin http://127.0.0.1:5173",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "test:e2e": "playwright test",
+    "aws:setup": "bash scripts/sam-aws-data/setup.sh",
+    "aws:start": "bash scripts/sam-aws-data/start.sh",
+    "aws:stop": "bash scripts/sam-aws-data/stop.sh",
+    "aws:status": "bash scripts/sam-aws-data/status.sh",
+    "aws:check": "bash scripts/sam-aws-data/check.sh"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

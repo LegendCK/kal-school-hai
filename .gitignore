@@ -34,3 +34,10 @@ Thumbs.db
 .vscode/
 .idea/
 *.log
+
+# Mode B (scripts/sam-aws-data): generated local configuration, process ids and logs. Holds the account id and
+# resource names, never credentials. Never commit.
+.ksh-localdev/
+
+# Submission materials (setup guide, demo script, fixtures list, write-up): kept local by the owner's decision, never pushed.
+docs/submission/

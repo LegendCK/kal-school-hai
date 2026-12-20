@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { OcrProviderId } from '@ksh/shared';
 import { parseTesseractLangs } from './adapters/ocr/langs.js';
+import { ModeBRefused, localLambdaEndpoint } from './sam-aws-data.js';
 
 const flag = z
   .enum(['true', 'false'])
@@ -8,6 +9,12 @@ const flag = z
   .transform((v) => v === 'true');
 
 const num = (d: number) => z.coerce.number().default(d);
+
+/** Optional, where the empty string means unset (the template declares the Mode B variables empty). */
+const optional = z
+  .string()
+  .optional()
+  .transform((v) => (v === '' ? undefined : v));
 
 /**
  * Environment (BACKEND 8), validated once at cold start. This is the only module that reads `process.env` (K-09).
@@ -17,7 +24,19 @@ export const Env = z
   .object({
     STAGE: z.enum(['dev', 'prod']).default('dev'),
     // Fail closed: local processes default to in-memory adapters. The deployed template sets ADAPTERS=aws explicitly.
-    ADAPTERS: z.enum(['aws', 'memory']).default('memory'),
+    // sam-aws-data (Mode B): SAM Local runs the code, with the real S3/DynamoDB/SSM of one expected account and Region
+    // and SAM's local Lambda endpoint (sam-aws-data.ts). Never a default; refused in a deployed Lambda.
+    ADAPTERS: z.enum(['aws', 'sam-aws-data', 'memory']).default('memory'),
+    // Mode B inputs. Declared empty in the template (inert when deployed: Mode B is refused there).
+    KSH_ALLOW_AWS_DATA: optional,
+    KSH_LOCAL_LAMBDA_ENDPOINT: optional,
+    KSH_EXPECTED_ACCOUNT_ID: optional,
+    KSH_EXPECTED_REGION: optional,
+    KSH_EXPECTED_ROLE_NAME: optional,
+    KSH_RATE_PER_HOUR: optional,
+    AWS_EC2_METADATA_DISABLED: optional,
+    // SSM name of the runtime flags; default /ksh/<STAGE>/flags (the deployed name).
+    FLAGS_PARAM: optional,
     // Deliberate, user-controlled opt-in for live AWS adapters outside Lambda. Only the exact value '1' counts.
     KSH_ALLOW_LIVE_AWS: z.string().optional(),
     AWS_REGION: z.string().optional(),
@@ -71,6 +90,32 @@ export const Env = z
         path: ['ADAPTERS'],
         message: 'ADAPTERS=aws outside AWS Lambda would reach the live AWS account; refused unless the user deliberately sets KSH_ALLOW_LIVE_AWS=1',
       });
+    }
+    if (e.ADAPTERS !== 'sam-aws-data') {
+      // Mode B settings are refused elsewhere, so they can never change a deployed or in-memory run unnoticed.
+      for (const k of ['KSH_ALLOW_AWS_DATA', 'KSH_LOCAL_LAMBDA_ENDPOINT', 'KSH_EXPECTED_ROLE_NAME', 'KSH_RATE_PER_HOUR'] as const) {
+        if (e[k] !== undefined) ctx.addIssue({ code: 'custom', path: [k], message: `${k} is a Mode B setting; it is refused when ADAPTERS=${e.ADAPTERS}` });
+      }
+    }
+    if (e.ADAPTERS === 'sam-aws-data') {
+      const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
+      if (e.AWS_EXECUTION_ENV && !e.AWS_SAM_LOCAL) issue('ADAPTERS', 'ADAPTERS=sam-aws-data is refused in a deployed Lambda: it runs only under SAM Local');
+      if (!e.AWS_SAM_LOCAL && e.KSH_ALLOW_AWS_DATA !== '1') {
+        issue('ADAPTERS', 'ADAPTERS=sam-aws-data outside SAM Local needs the deliberate opt-in KSH_ALLOW_AWS_DATA=1 (local scripts only)');
+      }
+      if (e.KSH_ALLOW_LIVE_AWS === '1') issue('KSH_ALLOW_LIVE_AWS', 'KSH_ALLOW_LIVE_AWS=1 cannot be combined with Mode B: modes never mix');
+      if (!/^\d{12}$/.test(e.KSH_EXPECTED_ACCOUNT_ID ?? '')) issue('KSH_EXPECTED_ACCOUNT_ID', 'KSH_EXPECTED_ACCOUNT_ID must be the 12-digit account id');
+      if (!e.KSH_EXPECTED_REGION) issue('KSH_EXPECTED_REGION', 'KSH_EXPECTED_REGION is required in Mode B');
+      else if (e.AWS_REGION !== e.KSH_EXPECTED_REGION) issue('AWS_REGION', 'AWS_REGION must equal KSH_EXPECTED_REGION in Mode B');
+      if (!/^[\w+=,.@-]{1,64}$/.test(e.KSH_EXPECTED_ROLE_NAME ?? '')) issue('KSH_EXPECTED_ROLE_NAME', 'KSH_EXPECTED_ROLE_NAME must be the dedicated role name');
+      if (e.AWS_EC2_METADATA_DISABLED !== 'true') issue('AWS_EC2_METADATA_DISABLED', 'AWS_EC2_METADATA_DISABLED=true is required in Mode B');
+      if (e.KSH_RATE_PER_HOUR !== undefined && !/^\d+$/.test(e.KSH_RATE_PER_HOUR)) issue('KSH_RATE_PER_HOUR', 'KSH_RATE_PER_HOUR must be a whole number');
+      try {
+        localLambdaEndpoint(e.KSH_LOCAL_LAMBDA_ENDPOINT);
+      } catch (err) {
+        if (!(err instanceof ModeBRefused)) throw err;
+        issue('KSH_LOCAL_LAMBDA_ENDPOINT', err.message);
+      }
     }
     if (e.ADAPTERS === 'aws' && e.AWS_SAM_LOCAL) {
       // SAM's emulator injects placeholder credentials and does not pass endpoint overrides through, so AWS SDK calls

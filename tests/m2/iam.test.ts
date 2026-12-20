@@ -232,6 +232,8 @@ describe('CS-04 grants cover what the code uses, and the publisher policy is una
       ListObjectsV2Command: ['s3:ListBucket'],
       InvokeCommand: ['lambda:InvokeFunction'],
       GetParameterCommand: ['ssm:GetParameter'],
+      // Mode B's start-up identity check. STS GetCallerIdentity needs no IAM permission (it cannot be denied).
+      GetCallerIdentityCommand: [],
     };
     const used = new Set([...src.matchAll(/new ([A-Za-z0-9]+Command)\(/g)].map((m) => m[1]!));
     const granted = new Set<string>();

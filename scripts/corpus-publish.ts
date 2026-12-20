@@ -2,7 +2,8 @@
 //   npm run corpus:publish -- --stage dev --offline                 plan against an empty target; no network at all
 //   npm run corpus:publish -- --stage dev                           plan against the deployed stack (reads only)
 //   npm run corpus:publish -- --stage dev --apply --actor <name>    write the plan
-// Options: --refresh-index re-stamps indexedAt even when nothing changed (one write per district). indexedAt records a
+// Options: --include-demo also publishes the SYNTHETIC demo orders in corpus/demo (stage dev only; Mode B demo data).
+// --refresh-index re-stamps indexedAt even when nothing changed (one write per district). indexedAt records a
 // successful review/revalidation of the official corpus, so use the flag only after that review, never routinely.
 //
 // Dry-run is the default; nothing is written without --apply. Every mode except --offline contacts the live AWS
@@ -80,7 +81,7 @@ export function parseArgs(argv: string[]) {
     const i = argv.indexOf(f);
     return i >= 0 ? argv[i + 1] : undefined;
   };
-  const known = new Set(['--stage', '--apply', '--offline', '--refresh-index', '--actor']);
+  const known = new Set(['--stage', '--apply', '--offline', '--refresh-index', '--actor', '--include-demo']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (!a.startsWith('--')) continue;
@@ -94,7 +95,9 @@ export function parseArgs(argv: string[]) {
   if (apply && offline) throw new Error('--apply cannot be combined with --offline');
   const actor = val('--actor');
   if (apply && !actor) throw new Error('--apply needs --actor <name> for the audit records');
-  return { stage: stage as Stage, apply, offline, refreshIndex: has('--refresh-index'), actor: actor ?? null };
+  const includeDemo = has('--include-demo');
+  if (includeDemo && stage !== 'dev') throw new Error('--include-demo is for --stage dev only');
+  return { stage: stage as Stage, apply, offline, refreshIndex: has('--refresh-index'), actor: actor ?? null, includeDemo };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
@@ -105,7 +108,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const v = spawnSync(process.execPath, [...process.execArgv, join(root, 'scripts', 'corpus-validate.ts'), '--stage', args.stage], { stdio: 'inherit' });
     if (v.status !== 0) throw new Error('corpus:validate failed; nothing planned');
     const now = new Date().toISOString();
-    const input = readCorpus(root, args.stage, istDate(new Date()));
+    const input = readCorpus(root, args.stage, istDate(new Date()), { demo: args.includeDemo });
     const sha = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim() || 'unknown';
     let target = emptyTarget;
     let writer: PublishWriter | null = null;

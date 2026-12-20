@@ -208,7 +208,9 @@ describe('corpus:publish plan and apply (mocked AWS)', () => {
 
 describe('corpus:publish CLI options (dry-run by default)', () => {
   it('dry-run unless --apply; --apply needs --actor; --offline cannot write; unknown options are refused', () => {
-    expect(parseArgs(['--stage', 'dev'])).toEqual({ stage: 'dev', apply: false, offline: false, refreshIndex: false, actor: null });
+    expect(parseArgs(['--stage', 'dev'])).toEqual({ stage: 'dev', apply: false, offline: false, refreshIndex: false, actor: null, includeDemo: false });
+    expect(parseArgs(['--stage', 'dev', '--include-demo'])).toMatchObject({ includeDemo: true });
+    expect(() => parseArgs(['--stage', 'prod', '--include-demo'])).toThrow(/dev only/);
     expect(parseArgs(['--stage', 'prod', '--apply', '--actor', 'op'])).toMatchObject({ apply: true, actor: 'op' });
     expect(() => parseArgs(['--stage', 'dev', '--apply'])).toThrow(/--actor/);
     expect(() => parseArgs(['--stage', 'dev', '--apply', '--actor', 'op', '--offline'])).toThrow(/--offline/);
