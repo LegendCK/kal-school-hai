@@ -1,4 +1,7 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { LambdaClient } from '@aws-sdk/client-lambda';
+import { S3Client } from '@aws-sdk/client-s3';
+import { SSMClient } from '@aws-sdk/client-ssm';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { Config } from '../../config.js';
 
@@ -22,4 +25,22 @@ export function assertLiveAwsAllowed(cfg: Guarded): void {
 export function createDocumentClient(cfg: Guarded): DynamoDBDocumentClient {
   assertLiveAwsAllowed(cfg);
   return DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true, convertClassInstanceToMap: true } });
+}
+
+/** S3 client for the data and corpus buckets (./s3.ts). Same guard; region from the SDK environment. */
+export function createS3Client(cfg: Guarded): S3Client {
+  assertLiveAwsAllowed(cfg);
+  return new S3Client({});
+}
+
+/** Lambda client for the asynchronous worker invoke (./lambda-queue.ts). Same guard. */
+export function createLambdaClient(cfg: Guarded): LambdaClient {
+  assertLiveAwsAllowed(cfg);
+  return new LambdaClient({});
+}
+
+/** SSM client for the runtime flags and the IP-hash secret (./ssm.ts). Same guard. */
+export function createSsmClient(cfg: Guarded): SSMClient {
+  assertLiveAwsAllowed(cfg);
+  return new SSMClient({});
 }

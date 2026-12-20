@@ -23,7 +23,7 @@ import {
   type VerificationRecord,
 } from '@ksh/shared';
 import type { Config } from './config.js';
-import { ConditionFailed, type BlobStore, type Clock, type JobQueue, type Logger, type OpsRepository, type OrderRepository, type SourceLinker, type UploadRepository, type VerificationRepository } from './adapters/ports.js';
+import { ConditionFailed, type BlobStore, type Clock, type JobQueue, type Logger, type OpsRepository, type OrderRepository, type SourceLinker, type UploadRepository, type UploadSigner, type VerificationRepository } from './adapters/ports.js';
 import type { FlagsSource } from './flags.js';
 import { errorResponse, json, type HttpResponse } from './handlers/http.js';
 import { health } from './handlers/health.js';
@@ -59,6 +59,8 @@ export interface AppDeps {
   ratePerHour: number;
   /** Base URL of the local upload target; null when deployed (S3 presigned POST instead). */
   localUploadBase: string | null;
+  /** Presigned POST targets when deployed (used only when `localUploadBase` is null). */
+  uploadSigner?: UploadSigner | null;
   pipeline: Pick<PipelineDeps, 'orders' | 'ops' | 'config'>;
   /** Runtime flags (`pause`). */
   flags: FlagsSource;
@@ -178,7 +180,7 @@ export function createApp(deps: AppDeps) {
     const d = now();
     const record: UploadRecord = { uploadId: newId('upl'), original, renders, createdAt: d.toISOString(), ticketExpiresAt: sec(d) + TICKET_SECONDS, expiresAt: sec(d) + UPLOAD_SECONDS, usedBy: null };
     await deps.uploads.put(record);
-    if (!deps.localUploadBase) throw new HttpError(500, 'INTERNAL', 'Uploads are not configured');
+    if (!deps.localUploadBase) return presignedTicket(record, req);
     const target = (name: string) => `${deps.localUploadBase}/${record.uploadId}/${name}`;
     return json(
       201,
@@ -191,6 +193,24 @@ export function createApp(deps: AppDeps) {
         maxBytes: original.sizeBytes,
         renders: renders.map((r) => ({ page: r.page, url: target(`p${r.page}.png`), fields: {}, method: 'PUT', maxBytes: r.sizeBytes })),
       },
+      req.requestId,
+    );
+  }
+
+  /** Deployed: one presigned POST per object (API 3.2); same response shape as the local PUT ticket. */
+  async function presignedTicket(record: UploadRecord, req: AppRequest): Promise<HttpResponse> {
+    const signer = deps.uploadSigner;
+    if (!signer) throw new HttpError(500, 'INTERNAL', 'Uploads are not configured');
+    const sign = (name: string, contentType: string, maxBytes: number) =>
+      signer.sign(`uploads/${record.uploadId}/${name}`, { contentType, maxBytes, expiresInSeconds: TICKET_SECONDS }).catch(() => {
+        throw new HttpError(500, 'INTERNAL', 'Uploads are not available right now');
+      });
+    const original = await sign('original', record.original.contentType, record.original.sizeBytes);
+    const renders = [];
+    for (const r of record.renders) renders.push({ page: r.page, ...(await sign(`p${r.page}.png`, 'image/png', r.sizeBytes)), method: 'POST', maxBytes: r.sizeBytes });
+    return json(
+      201,
+      { uploadId: record.uploadId, ...original, method: 'POST', expiresAt: new Date(record.ticketExpiresAt * 1000).toISOString(), maxBytes: record.original.sizeBytes, renders },
       req.requestId,
     );
   }

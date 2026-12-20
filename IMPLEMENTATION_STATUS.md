@@ -6,6 +6,53 @@ Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** 
 
 ---
 
+## M2: infrastructure, M2-local only (branch `m2-infra`, from `m5-frontend` `c3744bb`; in progress)
+
+**Owner direction (20 Dec 2026):** the target is **AWS local development only**. M2-local is built and validated with SAM CLI, Docker and local event fixtures, with no AWS credentials. **M2-live and every deployment-dependent check (AWS-01..AWS-12, PRE-08, P-10 on dev) are DEFERRED, not passed.** Deployment scripts may be written and tested with mocks but are never run. Deployment needs separate, explicit owner approval.
+
+### Slice 1: Lambda entry points and AWS adapters (20 Dec 2026, awaiting owner review)
+
+These are carried-over prerequisites (T-10, BACKEND 1-3) that `sam build` and `sam local` need. They add no product scope.
+
+- **Dependencies (owner-approved):**
+  - Exact 3.1194.0, each checked on the npm registry first: `@aws-sdk/client-s3`, `@aws-sdk/s3-presigned-post`, `@aws-sdk/client-lambda`, `@aws-sdk/client-ssm`, plus `@aws-sdk/s3-request-presigner` (approved during the slice, for the saved-copy linker).
+  - All share the installed `@aws-sdk/core` 3.982.2.
+  - The lockfile only gained entries.
+  - `yaml` 2.9.1 and `ajv` 8.20.0 were already exact direct dev dependencies of the root; unchanged.
+- **Adapters (`services/api/src/adapters/aws/`):**
+  - `S3BlobStore` (SSE-S3 writes; a missing key reads as null; other failures are `StorageError`; paged prefix delete that refuses an empty prefix).
+  - `S3UploadSigner`: presigned POST with exactly the API 3.2 policy (bucket, key, `Content-Type`, `content-length-range [1, size]`, AES256, 10 min).
+  - `S3SourceLinker`: presigned GET, 5 min.
+  - `DynamoUploadRepository`: `UPL#`/`U` in the verifications table; single-use `markUsed`.
+  - `LambdaQueue`: async invoke `{verificationId}`; handlers flush it before returning; a failed invoke is logged and the item stays QUEUED.
+  - `SsmFlags`: `/ksh/<stage>/flags`, 60 s cache; keeps the last value on a failed refresh and fails closed with no value.
+  - `readSecureParameter` for the IP-hash key.
+  - Clients are built only by the guarded factories in `clients.ts`.
+- **Wiring (`wiring.ts`, `createAwsRuntime`):** the same `createApp` and `processVerification` as local.
+  - It runs the live-AWS guard first and requires every resource name.
+  - It wires only Tesseract.js: any other `OCR_PROVIDER` is refused, with no silent switch.
+  - There is no fallback to memory adapters.
+- **Entry points (`handlers/`):**
+  - `public.ts`: HTTP API v2; never serves `/v1/admin/*`.
+  - `admin.ts`: serves only `/v1/admin/*`; admin #16-#20 are not built, so every request answers 404.
+  - `process.ts`: the worker's own `context.awsRequestId` becomes `processing.lambdaRequestId`.
+  - Shared code is in `lambda.ts`: event translation, the `x-ksh-request-id`, `x-ksh-region` and `x-ksh-runtime` headers (BACKEND 11), a generic 500 with no internals, a cold start built once per container (a failed build is retried).
+  - Nothing is built at import.
+- **One app change (additive):** an optional `uploadSigner` in `AppDeps`. When `localUploadBase` is null, `POST /v1/uploads` returns presigned POST targets in the same response shape (`method: 'POST'`, `fields`), as API 3.2 always specified. The local PUT path is unchanged.
+- **Safety:**
+  - Default `ADAPTERS=memory` is unchanged.
+  - In the test (memory) environment, the entry points answer 500 or throw `LiveAwsRefused`, with zero SDK calls.
+  - The existing T1 check (no `new …Client(` outside `clients.ts`) covers the new files.
+  - All SDK calls in tests are mocked; presigning uses dummy credentials and a non-existent region and sends nothing.
+- **Tests:** `tests/m2/aws-adapters.test.ts` (17) and `tests/m2/lambda-handlers.test.ts` (23).
+- **Validation (portable Node v26.15.1):** typecheck 0 errors; `npx vitest run` 51 files, 938 passed, 20 todo, 0 failed.
+- **Not covered yet:**
+  - Bundling Tesseract.js and its language data for Lambda (slice 2, esbuild metadata).
+  - Data-bucket CORS for the browser's POST (slice 2, T-04).
+  - `retainUploads` and `dailyCap` flags (still only `pause`).
+
+---
+
 ## M5: frontend core (branch `m5-frontend`, from `main` `5969e87`; in progress, local only)
 
 Scope (ROADMAP §3 M5 row, §3.1 step 5): Vite app, routes, upload page with in-browser PDF rasterisation, status polling, result page for all six verdicts, orders list, English copy. Exit: component tests and e2e J-1..J-5 and J-7 (Playwright) against the local dev server. AWS-01 is checked only at the first owner-run deployment. Out of scope (M6): evidence panel, order detail with provenance, Hindi, axe gate, 360 px pass, J-6 and J-8..J-10.
