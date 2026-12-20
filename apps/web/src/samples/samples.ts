@@ -11,6 +11,8 @@ export interface Sample {
   query: { districtCode: 'UP-LKO'; targetDate: string; classLevel: number; schoolCategory: 'GOVERNMENT' | 'AIDED' | 'PRIVATE_RECOGNISED' | 'NOT_SURE' };
   /** What the pipeline gives for it today (tests/m5/samples-ocr.test.ts); never shown before the check runs. */
   expect: { verdict: string; reasons?: string[]; warnings?: string[] };
+  /** For a sample made to show the assisted correction: the value a person would type, and the assisted verdict. */
+  correction?: { field: 'issueDate'; value: string; assistedVerdict: string };
 }
 
 export const SAMPLES: readonly Sample[] = [
@@ -41,6 +43,37 @@ export const SAMPLES: readonly Sample[] = [
     sha256: 'f6b427ef54741a83319f3b41c5df40ea98d6dd9255d64c7c82208c0fe7665d6f',
     query: { districtCode: 'UP-LKO', targetDate: '2023-01-11', classLevel: 5, schoolCategory: 'AIDED' },
     expect: { verdict: 'UNVERIFIED', reasons: ['UNVERIFIED_ORDER_NOT_IN_FORCE_FOR_DATE'] },
+  },
+  // M6: the remaining outcomes. Sample 5 is a SYNTHETIC demo order (tests/demo-text), matched against the synthetic
+  // demo orders in corpus/demo that the local dev server loads; it is never presented as a government record.
+  {
+    id: 'sample-superseded',
+    file: '/samples/sample-superseded.png',
+    sha256: '3908501f76ceaf5e2a074892149f41e5a8d133c312ec4a17e0d790fc817ab059',
+    query: { districtCode: 'UP-LKO', targetDate: '2026-01-14', classLevel: 5, schoolCategory: 'AIDED' },
+    expect: { verdict: 'SUPERSEDED', reasons: ['SUPERSEDED_BY_EXPLICIT_RELATION'] },
+  },
+  {
+    id: 'sample-other-class',
+    file: '/samples/sample-other-class.png',
+    sha256: '111c4b8d965720f7ebded94d26f7690c28f885073710c474d661ac24ee3fda56',
+    query: { districtCode: 'UP-LKO', targetDate: '2023-01-05', classLevel: 10, schoolCategory: 'AIDED' },
+    expect: { verdict: 'NOT_APPLICABLE', reasons: ['NOT_APPLICABLE_CLASS'] },
+  },
+  {
+    id: 'sample-missing-date',
+    file: '/samples/sample-missing-date.png',
+    sha256: '8ac3056147581389e666fb8511c6013bedff506f9228d3964b21e048160986bb',
+    query: { districtCode: 'UP-LKO', targetDate: '2026-12-21', classLevel: 5, schoolCategory: 'GOVERNMENT' },
+    expect: { verdict: 'REVIEW_REQUIRED', reasons: ['REVIEW_MISSING_ISSUE_DATE'] },
+    correction: { field: 'issueDate', value: '2026-12-17', assistedVerdict: 'MATCH' },
+  },
+  {
+    id: 'sample-blurry',
+    file: '/samples/sample-blurry.png',
+    sha256: '1d8c78ae222a578f2706eb98badc0cbe1871c32a9d3ead4358d82929ae6a1725',
+    query: { districtCode: 'UP-LKO', targetDate: '2026-12-21', classLevel: 5, schoolCategory: 'GOVERNMENT' },
+    expect: { verdict: 'REVIEW_REQUIRED', reasons: ['REVIEW_OCR_LOW_CONFIDENCE'] },
   },
 ];
 

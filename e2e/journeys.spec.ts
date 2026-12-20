@@ -206,3 +206,46 @@ test.describe('J-7 UNVERIFIED', () => {
     await expectNoForbiddenWording(page);
   });
 });
+
+test.describe('J-6 SUPERSEDED', () => {
+  test('synthetic demo sample: a newer order applies; both orders shown, labelled synthetic, with the stated relation', async ({ page }) => {
+    await runSample(page, 'Sample 5: a demo order that a newer demo order replaces');
+    await expect(page.getByTestId('sample-ribbon')).toBeVisible();
+    const banner = page.getByTestId('verdict-banner');
+    await expect(banner).toHaveAttribute('data-verdict', 'SUPERSEDED');
+    await expect(banner).toContainText('A newer official order applies');
+    await expect(page.getByRole('region', { name: 'Why' })).toContainText('A newer order states that it replaces the order in your circular.');
+    const older = page.getByRole('region', { name: 'The order in your circular' });
+    const newer = page.getByRole('region', { name: 'The newer order' });
+    await expect(older.locator('[data-order-id="syn-bsa-20260105-timing-01"]')).toContainText('Synthetic test order');
+    await expect(newer.locator('[data-order-id="syn-bsa-20260110-timing-02"]')).toContainText('Synthetic test order');
+    await expect(newer).toContainText('The newer order states that it replaces the older one.');
+    await expect(page.getByText("This result does not determine the school's operating status.")).toBeVisible();
+    await expectNoForbiddenWording(page);
+  });
+});
+
+test.describe('J-8 REVIEW_REQUIRED', () => {
+  test('blurred sample: could not read clearly, the reason in plain words, retake tips and upload again', async ({ page }) => {
+    await runSample(page, 'Sample 8: a blurred photo');
+    const banner = page.getByTestId('verdict-banner');
+    await expect(banner).toHaveAttribute('data-verdict', 'REVIEW_REQUIRED');
+    await expect(banner).toContainText('We could not read this clearly enough');
+    await expect(page.locator('[data-reason="REVIEW_OCR_LOW_CONFIDENCE"]')).toBeVisible();
+    await expect(page.getByText('Tips for a clearer photo')).toBeVisible();
+    await page.getByRole('link', { name: 'Upload again' }).click();
+    await expect(page).toHaveURL(/\/check$/);
+    await expectNoForbiddenWording(page);
+  });
+});
+
+test.describe('J-9 NOT_APPLICABLE', () => {
+  test('Fixture B checked for Class 10: the order is for other classes, and what it covers is shown', async ({ page }) => {
+    await runSample(page, 'Sample 6: an order checked for a class it does not cover');
+    const banner = page.getByTestId('verdict-banner');
+    await expect(banner).toHaveAttribute('data-verdict', 'NOT_APPLICABLE');
+    await expect(page.getByRole('region', { name: 'Why' })).toContainText('The order is for other classes.');
+    await expect(page.getByRole('region', { name: 'The official order we compared with' })).toContainText('Class 1 to Class 8');
+    await expectNoForbiddenWording(page);
+  });
+});

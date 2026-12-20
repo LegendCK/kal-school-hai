@@ -136,7 +136,7 @@
   },
   "sample": {
     "title": "Try a sample",
-    "intro": "Not ready to upload? Run a sample notice through the same check. Samples are our own re-typed versions of saved orders, marked “SAMPLE”. They are not real circulars and say nothing about your school.",
+    "intro": "Not ready to upload? Run a sample notice through the same check. Samples are our own re-typed versions of saved orders, or of synthetic demo orders made up for this demo, marked “SAMPLE”. They are not real circulars and say nothing about your school.",
     "selection": "Checked for: {{class}}, {{schoolType}}, {{date}}",
     "run": "Run this sample",
     "loadFailed": "The sample could not be loaded. Please try again.",
@@ -157,6 +157,22 @@
       "sample-past-order": {
         "title": "Sample 4: an older order, checked for a later date",
         "body": "An order from January 2023, checked for a day after it ended."
+      },
+      "sample-superseded": {
+        "title": "Sample 5: a demo order that a newer demo order replaces",
+        "body": "A synthetic demo order (not a government record). A second synthetic order states that it replaces it."
+      },
+      "sample-other-class": {
+        "title": "Sample 6: an order checked for a class it does not cover",
+        "body": "The January 2023 order, checked for Class 10. The order covers Classes 1 to 8."
+      },
+      "sample-missing-date": {
+        "title": "Sample 7: an order with its date left out",
+        "body": "The first sample without its date line, as if the date were unreadable. You can type the date you see on your copy."
+      },
+      "sample-blurry": {
+        "title": "Sample 8: a blurred photo",
+        "body": "The first sample, out of focus. Shows what happens when a photo cannot be read clearly."
       }
     }
   },

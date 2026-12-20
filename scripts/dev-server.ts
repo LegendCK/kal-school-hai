@@ -1,7 +1,8 @@
 // Local dev server (M4): the full public API on in-memory adapters, loaded from corpus/orders, with Tesseract.js
 // (eng+hin, local and free) reading uploaded pages. No AWS client is ever constructed and no paid OCR provider can be
 // selected. Uploads go to a local endpoint that stands in for the S3 presigned POST. Binds to 127.0.0.1 only.
-// Usage: npm run dev:server [-- --port 8787] [-- --upload-origin http://127.0.0.1:5173]
+// Usage: npm run dev:server [-- --port 8787] [-- --upload-origin http://127.0.0.1:5173] [-- --no-demo-orders]
+// The synthetic demo orders in corpus/demo are loaded unless --no-demo-orders is given (they are labelled as such).
 // With the web app: `npm run dev:server:web` (uploads go through the Vite dev server, same origin).
 import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -22,13 +23,21 @@ export interface DevApp {
   close(): Promise<void>;
 }
 
-/** Loads every corpus order into a fresh in-memory repository (schema-checked; a bad record stops start-up). */
-export async function loadCorpus(root: string, stage: 'dev' | 'prod', now: string): Promise<MemoryOrderRepository> {
+/**
+ * Loads every corpus order into a fresh in-memory repository (schema-checked; a bad record stops start-up). With
+ * `demo`, also the SYNTHETIC demo orders in corpus/demo (M6: they let the samples show SUPERSEDED locally). Each must
+ * be marked `synthetic` with a `syn-` id, so it is labelled "Synthetic test order" and is never eligible on prod.
+ */
+export async function loadCorpus(root: string, stage: 'dev' | 'prod', now: string, opts: { demo?: boolean } = {}): Promise<MemoryOrderRepository> {
   const repo = new MemoryOrderRepository();
-  const dir = join(root, 'corpus/orders');
-  for (const f of readdirSync(dir).filter((x) => x.endsWith('.json')).sort()) {
-    const order = OfficialOrder.parse(JSON.parse(readFileSync(join(dir, f), 'utf8')));
-    await repo.put(order, 0, { stage, now });
+  const dirs = [join(root, 'corpus/orders'), ...(opts.demo ? [join(root, 'corpus/demo')] : [])];
+  for (const dir of dirs) {
+    const demo = dir.endsWith('demo');
+    for (const f of readdirSync(dir).filter((x) => x.endsWith('.json')).sort()) {
+      const order = OfficialOrder.parse(JSON.parse(readFileSync(join(dir, f), 'utf8')));
+      if (demo && !order.synthetic) throw new Error(`corpus/demo/${f} must be a synthetic order`);
+      await repo.put(order, 0, { stage, now });
+    }
   }
   return repo;
 }
@@ -62,6 +71,8 @@ export async function startDevServer(opts: {
   reader?: PageImageReader & { close?(): Promise<void> };
   log?: Logger;
   flags?: StaticFlags;
+  /** Also load the SYNTHETIC demo orders in corpus/demo (default false; the command line turns it on). */
+  demoOrders?: boolean;
   /**
    * Origin the upload URLs point at (default: this server). The web app's dev server passes its own origin so the
    * browser uploads same-origin and Vite forwards `/local-uploads` here. Local addresses only.
@@ -72,7 +83,7 @@ export async function startDevServer(opts: {
   const uploadOrigin = opts.uploadOrigin === undefined ? undefined : localOrigin(opts.uploadOrigin);
   // Memory adapters and the free local OCR provider, whatever the environment says.
   const config = loadConfig({ ...(opts.env ?? process.env), ADAPTERS: 'memory', OCR_PROVIDER: 'tesseract', OCR_PROVIDER_FALLBACK: 'none' });
-  const orders = await loadCorpus(opts.root, config.STAGE, new Date().toISOString());
+  const orders = await loadCorpus(opts.root, config.STAGE, new Date().toISOString(), { demo: opts.demoOrders === true });
   const reader = opts.reader ?? new TesseractReader();
   // The app is built once the port is known (its upload URLs point back here); until then requests get 503.
   let local: DevApp['local'] | null = null;
@@ -150,9 +161,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   };
   const port = Number(arg('--port') ?? 8787);
   const uploadOrigin = arg('--upload-origin');
-  const app = await startDevServer({ root: join(import.meta.dirname, '..'), port, ...(uploadOrigin ? { uploadOrigin } : {}) });
-  const n = (await app.orders.listByDistrict('UP-LKO')).length;
-  console.log(`dev server on http://127.0.0.1:${port} (memory adapters, Tesseract.js OCR, ${n} corpus orders loaded)`);
+  const demoOrders = !process.argv.includes('--no-demo-orders');
+  const app = await startDevServer({ root: join(import.meta.dirname, '..'), port, demoOrders, ...(uploadOrigin ? { uploadOrigin } : {}) });
+  const all = await app.orders.listByDistrict('UP-LKO');
+  const syn = all.filter((s) => s.order.synthetic).length;
+  console.log(`dev server on http://127.0.0.1:${port} (memory adapters, Tesseract.js OCR, ${all.length - syn} corpus orders${syn ? ` + ${syn} SYNTHETIC demo orders` : ''} loaded)`);
   const stop = () => void app.close().then(() => process.exit(0));
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

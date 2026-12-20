@@ -12,8 +12,8 @@ import { sha } from '../m4/helpers.js';
 const copy = JSON.parse(readFileSync(join(ROOT, 'apps/web/src/locales/en/result.json'), 'utf8')).sample;
 
 describe('sample set', () => {
-  it('covers the scenarios TESTING 10 needs for J-4, J-5 and J-7', () => {
-    expect(SAMPLES.map((s) => s.expect.verdict)).toEqual(['MATCH', 'CONFLICT', 'UNVERIFIED', 'UNVERIFIED']);
+  it('covers the scenarios TESTING 10 needs for J-4..J-9: every verdict', () => {
+    expect(SAMPLES.map((s) => s.expect.verdict)).toEqual(['MATCH', 'CONFLICT', 'UNVERIFIED', 'UNVERIFIED', 'SUPERSEDED', 'NOT_APPLICABLE', 'REVIEW_REQUIRED', 'REVIEW_REQUIRED']);
     expect(SAMPLES.flatMap((s) => s.expect.reasons ?? [])).toEqual(expect.arrayContaining(['UNVERIFIED_LOOKALIKE_OF_INDEXED_ORDER', 'UNVERIFIED_ORDER_NOT_IN_FORCE_FOR_DATE']));
   });
   for (const s of SAMPLES) {

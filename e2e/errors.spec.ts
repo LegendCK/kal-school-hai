@@ -62,13 +62,16 @@ test('saved orders: the list from the backend, and an error with retry when it i
   await page.goto('/orders');
   await expect(page.getByRole('heading', { level: 1, name: 'Saved orders' })).toBeVisible();
   const list = page.getByRole('list', { name: 'Saved orders' });
-  await expect(list.locator('[data-order-id]')).toHaveCount(2);
+  // The two saved orders and the two SYNTHETIC demo orders the local dev server loads (corpus/demo), labelled as such.
+  await expect(list.locator('[data-order-id]')).toHaveCount(4);
   await expect(list).toContainText('Past order (ended 10 Jan 2023)');
+  await expect(list.locator('[data-order-id^="syn-"]')).toHaveCount(2);
+  for (const card of await list.locator('[data-order-id^="syn-"]').all()) await expect(card).toContainText('Synthetic test order');
   let down = true;
   await page.route('**/v1/districts/*/orders', (r) => (down ? r.abort('connectionrefused') : r.continue()));
   await page.reload();
   await expect(page.getByRole('alert')).toContainText('The saved orders could not be loaded.');
   down = false;
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByRole('list', { name: 'Saved orders' }).locator('[data-order-id]')).toHaveCount(2);
+  await expect(page.getByRole('list', { name: 'Saved orders' }).locator('[data-order-id]')).toHaveCount(4);
 });
