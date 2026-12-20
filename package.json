@@ -5,8 +5,13 @@
   "description": "Kal School Hai? - compares a Lucknow school circular with saved copies of official orders. Not an official government service.",
   "license": "MIT",
   "type": "module",
-  "engines": { "node": ">=22.12" },
-  "workspaces": ["packages/*", "services/*"],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "packages/*",
+    "services/*"
+  ],
   "scripts": {
     "test": "vitest run",
     "test:golden": "vitest run tests/golden",
@@ -14,7 +19,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "corpus:validate": "tsx scripts/corpus-validate.ts",
-    "dev:server": "tsx scripts/dev-server.ts"
+    "dev:server": "tsx scripts/dev-server.ts",
+    "tests:infra": "vitest run tests/infra",
+    "corpus:publish": "tsx scripts/corpus-publish.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
