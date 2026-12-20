@@ -17,6 +17,44 @@ Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** 
 
 ---
 
+## M8: submission readiness and final acceptance (branch `m2-infra`; 20 Dec 2026)
+
+Commits after Mode B: `5e7bfb8` (FX-H02 `inForceToday` and FX-T03; this closes the M1 deferrals), `3fd5148` (README, status), `53784dd` (first-start image fetch). Submission documents are in `docs/submission/`, which is git-ignored at the owner's request and kept locally: LOCAL_SETUP, DEMO_SCRIPT (11 points), FIXTURES and WRITEUP (objective, architecture, technologies, methodology, Mode B, security and privacy, results, limitations, deployment status, AI disclosure).
+
+**Final acceptance run (20 Dec 2026):**
+
+| Check | Result | Evidence |
+|---|---|---|
+| `npm run -s typecheck`, `npm run -s lint` | 0 errors, 0 problems | local |
+| `npx vitest run` | 74 files, 1154 passed, 20 todo | local, AWS clients mocked |
+| `npm run -s corpus:validate` | 2 orders, 2 provenance supplements, 0 errors, 0 warnings | local |
+| `npm run -s build:web && npm run -s check:web-bundle` | initial JS 147.61 kB gzip (budget 150 kB) | local |
+| `npm run test:e2e` (Mode A, Chrome) | 30 passed | local |
+| `sam validate --lint`; `cfn-lint --regions ap-south-1` | valid; 0 findings | local |
+| `npm run aws:start` → `aws:status` | Mode B up; health `adapters: sam-aws-data`; ready (orders, verifications, dataBucket, index) | local functions, real data services |
+| `npm run aws:check` | 12 passed, 0 failed | **real S3, DynamoDB, SSM** |
+| `npm run test:e2e:modeb` | 18 passed; teardown 11 found, 11 deleted | **real S3, DynamoDB, SSM** |
+| `npm run aws:reset` (after the run) | 15 records, 6 counters, 1 object deleted; flags restored; 0 writes planned | **real S3, DynamoDB, SSM** |
+| Clean clone: `npm ci && npm test && npm run test:e2e` with no AWS credentials or config | 1151 passed, 3 skipped (the real-circular smoke, whose PDFs are git-ignored), 20 todo; e2e 30 passed | local |
+
+**Milestone statuses:**
+
+| Milestone | Status |
+|---|---|
+| M0 facts and feasibility | done |
+| M1 engine, fixtures, golden tests | done (tag `m1-pass`). FX-T03 and FX-H02 closed in `5e7bfb8`. Provenance quotations still not re-checked against the original PDFs |
+| M2 infrastructure | M2-local done. Mode B data resources created and verified. **M2-live (deployment) DEFERRED / OUT OF SCOPE** |
+| M3 OCR and extraction | done locally. Thresholds provisional (two real samples) |
+| M4 pipeline API | done locally and under SAM local with real data services. Admin endpoints 16–20 deferred. Deployed checks AWS-04..11 and PRE-09 deferred |
+| M5 frontend core | done |
+| M6 evidence UI, i18n, accessibility | done. The Hindi copy awaits native review |
+| M7 hardening | local parts done. `prod` deploy, smoke, alarm and budget checks DEFERRED |
+| M8 submission assets | done (documents local and git-ignored; the owner records the video) |
+
+Nothing is deployed. Live-deployment criteria (AWS-01..AWS-12, PRE-08/PRE-09, P-10 on `dev`, `dev`/`prod` smoke, CloudFront, alarms, budget) remain deferred and are not claimed.
+
+---
+
 ## Mode B: local functions with the real S3, DynamoDB and SSM (branch `m2-infra`; owner's final instruction, 20 Dec 2026)
 
 Commits `0233619` (Mode B adapters and guards), `8fb64f6` (Windows scripts, integration check), `6464f37` (browser journeys on Mode B), `b44c70c` (privacy copy), `53efd52` (demo reset). The owner's earlier scope decision below (no AWS resources) is superseded by this instruction for the data services only. Deployment stays out of scope.

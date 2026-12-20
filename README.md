@@ -1,69 +1,64 @@
 # Kal School Hai?
 
-Compares a photo or PDF of a Lucknow school circular with **saved copies** of official orders. It answers with one of: `MATCH`, `CONFLICT`, `SUPERSEDED`, `UNVERIFIED`, `REVIEW_REQUIRED`, or `NOT_APPLICABLE`, and shows the evidence for it: both values for every difference, the line read from the document, and the saved order it was compared with.
+**Is there school tomorrow?** Parents in Lucknow get school-timing circulars forwarded on WhatsApp every winter. Some are old, some are edited, some don't apply to their child's class. Kal School Hai? compares a photo or PDF of a circular with saved copies of official orders and shows what matches, what differs, and why.
 
-**Not an official government service.** It never says a document is fake, never says a school is open or closed, and does not check with the government in real time. Every verdict comes from a deterministic rule engine; AI never decides one. This result does not determine the school's operating status. Saved copies can be out of date.
+Built for WeMakeDevs × AWS Winter Hacks 2026.
 
-Built for WeMakeDevs × AWS Winter Hacks 2026. The specification is in [docs/](docs/MASTER_IMPLEMENTATION_PLAN.md). What has actually been built and tested is in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+## What it does
 
-## Deployment status
+1. Upload a circular, or try one of the labelled samples.
+2. Choose the class, the school type and the date.
+3. Get one of six results with its evidence: **MATCH**, **CONFLICT**, **SUPERSEDED**, **UNVERIFIED**, **REVIEW_REQUIRED** or **NOT_APPLICABLE**.
 
-**The application is not deployed to AWS.** It runs on one computer. There are two ways to run it:
+Results come from a deterministic rule engine, not AI. Text is read on the computer with Tesseract.js, in English and Hindi. The app never calls a document fake and never says whether a school is open: this result does not determine the school's operating status. Saved copies can be out of date.
 
-| Mode | `ADAPTERS` | Data | Functions | Needs |
-|---|---|---|---|---|
-| A, local | `memory` (default) | In the local server's memory | The dev server (Node) | Node.js only |
-| B, local functions with AWS data | `sam-aws-data` | The **real** Amazon S3, DynamoDB and SSM Parameter Store, Mumbai Region | The Lambda handlers under AWS SAM CLI in Docker, on this computer | AWS sign-in, SAM CLI, Docker |
-
-In both modes the text is read on the computer with Tesseract.js (English and Hindi). No Lambda function, API Gateway, CloudFront distribution or CloudFormation stack exists in AWS. The full deployment design (`template.yaml`) is validated locally and kept for later.
-
-## Architecture
+## How it runs
 
 ```mermaid
 flowchart LR
-  P[Parent's browser<br/>React app, 127.0.0.1:5173] -->|/v1 API| A[Public API handler<br/>SAM local API :3000<br/>or dev server :8787]
-  P -->|presigned POST<br/>file + page images| S3[(Amazon S3<br/>private bucket)]
-  A -->|Event invoke<br/>local endpoint only| W[Process handler<br/>SAM local Lambda :3001]
-  W -->|Tesseract.js eng+hin<br/>PDF text layer| W
-  W --> E[Deterministic engine<br/>@ksh/engine]
-  A & W --> D[(Amazon DynamoDB<br/>orders, verifications, ops)]
-  A & W --> S3
-  A --> M[(SSM Parameter Store<br/>flags, IP-hash secret)]
+  B[React app] --> A[API handler] --> W[Worker: Tesseract.js + rule engine]
+  B --> S3[(S3)]
+  A & W --> D[(DynamoDB)]
+  A --> P[(SSM)]
 ```
 
-In Mode B the boxes in brackets are the real AWS services, reached with the temporary credentials of one least-privilege role (`ksh-localdev-app`). In Mode A they are in-memory adapters. Mode B refuses to start in a deployed Lambda, on a wrong account, Region or role, without temporary credentials, or without the local Lambda endpoint. Its clients can only reach those three services in the Mumbai Region, and the Lambda client can only reach the local SAM endpoint. See [docs/M2_HYBRID_PLAN.md](docs/M2_HYBRID_PLAN.md).
+The Lambda handlers run **locally** under AWS SAM CLI. The data lives in the **real** Amazon S3, DynamoDB and SSM in the Mumbai Region. **The app is not deployed to AWS.** The full deployment design is in [`template.yaml`](template.yaml). It can also run fully offline, with in-memory storage.
 
-## Quick start (Mode A, no AWS)
+## Run it
 
 ```bash
 npm ci
-npm run dev:server:web -- --rate-per-hour 100   # terminal 1: backend on 127.0.0.1:8787
-npm run dev:web                                 # terminal 2: open http://127.0.0.1:5173
+
+# Offline (no AWS needed)
+npm run dev:server:web    # terminal 1
+npm run dev:web           # terminal 2 → http://127.0.0.1:5173
+
+# With AWS data services (Windows, Git Bash; needs AWS CLI, SAM CLI, Docker)
+aws login
+npm run aws:setup         # once
+npm run aws:start         # → http://127.0.0.1:5173
+npm run aws:stop
 ```
 
-## Mode B (Windows, Git Bash)
+Other commands: `aws:status`, `aws:check` (integration check), `aws:reset` (demo reset).
+
+## Test
 
 ```bash
-aws login              # your own sign-in, once per session
-npm run aws:setup      # once: creates the localdev bucket, tables, parameters and role (safe to re-run)
-npm run aws:start      # SAM build, local Lambda and API, web app; open http://127.0.0.1:5173
-npm run aws:status     # what is up, health and readiness
-npm run aws:check      # one bounded integration pass against the real S3, DynamoDB and SSM
-npm run aws:stop       # stops everything aws:start started (AWS resources stay)
-npm run aws:reset      # demo reset: removes checks, uploads and counters; keeps orders and resources
+npm test                  # unit, integration and contract tests
+npm run test:e2e          # browser journeys in Chrome
 ```
 
-## Checks
+## Project layout
 
-```bash
-npm run -s typecheck && npm run -s lint
-npx vitest run                    # unit, golden, contract, web and lint tests (no AWS: clients are mocked)
-npm run -s corpus:validate        # saved orders and provenance
-npm run -s build:web && npm run -s check:web-bundle   # initial JS within 150 kB gzip
-npm run test:e2e                  # journeys in the installed Google Chrome, Mode A
-npm run test:e2e:modeb            # the same journeys against a running Mode B (npm run aws:start first)
-```
+| Folder | Contents |
+|---|---|
+| `apps/web` | React app |
+| `services/api` | API, worker, AWS and local adapters |
+| `packages/engine` | Rule engine |
+| `packages/shared` | Shared schemas |
+| `corpus/` | Saved orders, plus two labelled SYNTHETIC demo orders |
+| `scripts/sam-aws-data` | Setup, start, check and reset scripts |
+| `docs/` | Specifications. Build and test record: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) |
 
-Layout: `packages/shared` (zod schemas), `packages/engine` (normalisation, rule extractor, verifier), `services/api` (handlers, pipeline, adapters), `apps/web` (React app), `corpus/` (saved orders; `corpus/demo` holds two clearly labelled SYNTHETIC orders), `scripts/sam-aws-data` (Mode B), `tests/`, `e2e/`.
-
-AI assistance: the documentation and code were written with help from an AI coding assistant. No verdict is decided by AI.
+Written with help from an AI coding assistant. No verdict is decided by AI.
