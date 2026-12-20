@@ -11,8 +11,8 @@ export function verificationApi(client: ApiClient) {
   return {
     requestUpload: (body: z.input<typeof UploadRequest>) => apiFetch('/uploads', UploadTicket, { method: 'POST', body: JSON.stringify(body) }),
     createVerification: (body: z.input<typeof CreateVerificationRequest>) => apiFetch('/verifications', VerificationAccepted, { method: 'POST', body: JSON.stringify(body) }),
-    verificationStatus: (id: string) => apiFetch(`/verifications/${enc(id)}/status`, VerificationStatus),
-    verification: (id: string) => apiFetch(`/verifications/${enc(id)}`, Verification),
+    verificationStatus: (id: string, init?: RequestInit) => apiFetch(`/verifications/${enc(id)}/status`, VerificationStatus, init),
+    verification: (id: string, init?: RequestInit) => apiFetch(`/verifications/${enc(id)}`, Verification, init),
     deleteVerification: (id: string) => apiFetch(`/verifications/${enc(id)}`, z.undefined(), { method: 'DELETE' }),
   };
 }

@@ -79,6 +79,46 @@ Scope (ROADMAP §3 M5 row, §3.1 step 5): Vite app, routes, upload page with in-
 - **Run (Node v26.15.1):** typecheck 0 errors; `npx vitest run` 44 files, 811 passed, 20 todo, 0 failed; corpus 0 errors; engine coverage 99.28 / 96.45 / 100 / 100; `check:web-bundle` passed.
 - **Not verified yet:** the pdf.js render to PNG needs a real browser canvas. jsdom has none, and under Node the browser worker URL cannot load, so a Node test of the real pdf.js path was tried and removed as meaningless. It is covered by the stubbed PDF step in component tests and is to be verified in Chrome in the Playwright slice. Upload progress events (XHR) are not exercised by tests; the transport is injected.
 - **Playwright browser decision (owner, 20 Dec 2026):** use the installed Google Chrome (`channel: 'chrome'`), no browser download; recorded in TESTING_STRATEGY 3 and 10. Nothing installed; e2e setup is slice 8.
+
+### Slice 5: progress page (J-3) (20 Dec 2026, awaiting owner review)
+
+- **Route:** `/check/:verificationId`. The check page already navigates there after a successful create. Progress and result share this URL (FRONTEND 2: "the URL is the source of truth"), so "go to the result" means the page switches from the progress view to the result view. The result view itself is slice 6. For now, on `COMPLETE` the page loads the full resource (`GET /v1/verifications/{id}`, once) and shows a short "Your result is ready" panel with no verdict.
+- **Status display:** a four-step timeline (FRONTEND J-3), driven only by the backend `status` and `stageIndex`:
+  - the first step, "Uploading", shows as done;
+  - `QUEUED` reads "Waiting to start" (it was "Uploading", which is wrong once the upload has finished);
+  - `OCR_RUNNING`, `EXTRACTING` and `VERIFYING` mark the current step;
+  - the current step is announced in an `aria-live="polite"` status;
+  - "Still working…" appears after 60 s;
+  - no percentage, progress bar or time estimate is shown.
+- **Polling** (`lib/polling.ts`, TanStack Query `refetchInterval` as a function):
+  - Only `GET .../status` is polled, every 1.5 s for the first 20 s, then every 3 s (FRONTEND 4.3).
+  - Polling stops on `COMPLETE` or `FAILED`; on 404 (shows "This result has expired or was deleted"); on `VALIDATION_ERROR` or `FORBIDDEN`; on unmount or navigation (the query has no observers, and the in-flight request is aborted through its `AbortSignal`); and after delete.
+  - Overlap is impossible: there is one query per id, and an interval tick while a request is in flight reuses it.
+  - Each response passes through `keepNewer`, so a slower or reordered response never replaces a terminal status, an older `updatedAt` or a later stage.
+  - Polling pauses while the tab is hidden (TanStack default).
+- **Temporary failures:**
+  - Network errors, 5xx, 429 and 503 keep the last known status visible, show the typed error copy and back off by 3 s per failure, up to 15 s. A `Retry-After` is honoured ("Checking again in about N seconds").
+  - After 5 failures in a row, polling pauses and the page says the check has not been cancelled. "Check the status again" re-requests only the status.
+  - Rate limits and the pause flag do not apply to status reads under the contract (API 3.4, BACKEND flags). They are handled anyway, as temporary errors with their own copy.
+- **FAILED:** the alert shows the localized `failure.<code>` message (the server's free text is not shown), plus "To try again, start a new check. You will need to choose the file again", and links to `/check` and home. Nothing on this page ever posts a create or an upload. **Spec conflict, owner decision pending:** FRONTEND J-3 says "re-POST using the same upload if still valid". The M4 contract makes that impossible: uploads are single-use, a repeated `clientRequestId` returns the same failed verification, a new one gets 404 for that upload, and the full resource does not expose `uploadId`. No contract was changed. The spec carries an "as built" note.
+- **Privacy action (TESTING J-3 "delete my upload"):**
+  - "Delete my upload now" asks for confirmation, then calls `DELETE`.
+  - It stops polling and shows "Your upload and this check were deleted".
+  - The retention note says "Results are kept for 7 days, then deleted".
+- **API client:** `verificationStatus` and `verification` take an optional `RequestInit`, used for the abort signal. There is no other client or contract change.
+- **Tests:** `pages/ResultPage.test.tsx`, 24 tests:
+  - 5 on the polling rules and stage mapping;
+  - 19 on the page: initial state; intermediate statuses; "Still working…"; completion against the real local backend (full resource loaded only after `COMPLETE`, then no more polling); a check that had already finished; `FAILED` for `TIMEOUT`, `UNSUPPORTED_FILE` and `INTERNAL`; a temporary network failure; the pause after repeated failures with a status-only retry; rate limiting with `Retry-After`; the pause flag; 404; stopping after unmount and after navigation; at most one request in flight; a stale response; the slower interval after 20 s; delete against the local backend (confirm, `DELETE`, then 404); wording.
+  - Two planted bugs were caught: with the stale-response guard removed, 2 tests failed; with the terminal stop removed, 5 failed.
+- **Bundle:** initial JS 146.93 kB gzip by `check:web-bundle` (148.31 kB by Vite); budget 150 kB. Up 0.58 kB from slice 4, all of it the new English copy, which ships with the initial i18n bundle. Lazy chunks: progress page 2.93 kB, verification schemas 4.35 kB (now a shared chunk), check page 19.08 kB.
+- **Run (Node v26.15.1):** typecheck 0 errors; `npx vitest run` 45 files, 838 passed, 20 todo, 0 failed; corpus 0 errors; `check:web-bundle` passed.
+- **Still open (kept visible):**
+  - The real-browser pdf.js PDF-to-PNG render and the full upload journey in Chrome are slice 8 (Playwright with `channel: 'chrome'`, no Chromium download; the pinned `@playwright/test` 1.66.1 is unchanged; nothing set up yet).
+  - The initial JS budget is tight: about 3.1 kB left by the script's figure and 1.7 kB by Vite's. Each new string in the initial locale costs bytes. 150 kB stays the limit.
+  - The browser still accepts one-page PDFs only (FRONTEND 4.2); multi-page upload is not decided.
+  - **"Try a sample": required and not built.** FRONTEND 4.2 and the fixture display rules (second section 12, "Samples") ask for it. TESTING J-4, J-5 and J-7 use samples, and those journeys are in the M5 exit (ROADMAP M5 row). It needs the `fixture` OCR path on the dev server, so it has to be planned before the slice 8 e2e run. It is not part of this slice.
+  - **"Recent checks": optional and not built.** It appears only in FRONTEND 6 (client state, persistence: "convenience only"). It is not in the ROADMAP M5 deliverables or exit, and no J-journey uses it, so it is not treated as required for M5.
+  - The result view (verdicts, reasons, warnings) is slice 6.
 ---
 
 ## M4: local backend (branch `m4-backend`, from M3 closeout `8b34843`; accepted and merged into `main`)

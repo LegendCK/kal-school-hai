@@ -111,7 +111,7 @@
     "INTERNAL": "Something went wrong on our side. Please try again."
   },
   "status": {
-    "QUEUED": "Uploading",
+    "QUEUED": "Waiting to start",
     "OCR_RUNNING": "Reading the document",
     "EXTRACTING": "Understanding the details",
     "VERIFYING": "Comparing with saved orders",
@@ -248,5 +248,35 @@
     "retryAfter": "Please try again in about {{minutes}} minutes.",
     "uploadFailed": "The upload did not finish. Please check your connection and try again.",
     "tryAgain": "Try again"
+  },
+  "progress": {
+    "intro": "We are reading your circular and comparing it with saved copies of official orders. This page updates by itself.",
+    "checking": "Checking the status of your check…",
+    "stepsLabel": "Steps",
+    "upload": "Uploading",
+    "stepDone": "done",
+    "stepCurrent": "in progress",
+    "stepPending": "not started",
+    "current": "Current step: {{step}}",
+    "connectionTrouble": "We will keep trying to get the status of your check.",
+    "waitSeconds": "Checking again in about {{seconds}} seconds.",
+    "stopped": "We stopped asking for the status for now. Your check has not been cancelled.",
+    "checkAgain": "Check the status again",
+    "failedHelp": "To try again, start a new check. You will need to choose the file again.",
+    "startNew": "Start a new check",
+    "home": "Go to the home page",
+    "problemHelp": "This check could not be found. Please start a new check.",
+    "ready": "Your result is ready.",
+    "loadingResult": "Loading your result…",
+    "resultPending": "The full result view is not built yet."
+  },
+  "privacy": {
+    "delete": "Delete my upload now",
+    "confirm": "Delete this check and the file you uploaded? This cannot be undone.",
+    "confirmYes": "Yes, delete",
+    "cancel": "Cancel",
+    "deleting": "Deleting…",
+    "deleted": "Your upload and this check were deleted.",
+    "kept": "Results are kept for 7 days, then deleted."
   }
 }
