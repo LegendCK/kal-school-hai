@@ -10,7 +10,6 @@ import { AppShell } from './components/AppShell.js';
 import { RouteErrorBoundary } from './components/RouteErrorBoundary.js';
 import { LandingPage } from './pages/LandingPage.js';
 import { NotFoundPage } from './pages/NotFoundPage.js';
-import { PlaceholderPage } from './pages/PlaceholderPage.js';
 
 // Route-level code splitting (FRONTEND 6): the landing page and the shell load at once; the check, result and
 // saved-orders pages (and what only they import: forms, PDF handling, verification schemas) load on first visit.
@@ -19,6 +18,8 @@ const CheckPage = lazyPage(() => import('./pages/CheckPage.js'), 'CheckPage');
 const ResultPage = lazyPage(() => import('./pages/ResultPage.js'), 'ResultPage');
 const OrdersPage = lazyPage(() => import('./pages/OrdersPage.js'), 'OrdersPage');
 const OrderDetailPage = lazyPage(() => import('./pages/OrderDetailPage.js'), 'OrderDetailPage');
+const AboutPage = lazyPage(() => import('./pages/AboutPage.js'), 'AboutPage');
+const PrivacyPage = lazyPage(() => import('./pages/PrivacyPage.js'), 'PrivacyPage');
 
 /** FRONTEND 2 routes besides `/` (landing) and `*` (not found): [path, h1 key, page, lazy?]. */
 export const ROUTES = [
@@ -26,8 +27,8 @@ export const ROUTES = [
   ['/check/:verificationId', 'page.result', ResultPage, true],
   ['/orders', 'page.orders', OrdersPage, true],
   ['/orders/:orderId', 'page.order', OrderDetailPage, true],
-  ['/about', 'page.about', () => <PlaceholderPage titleKey="page.about" />, false],
-  ['/privacy', 'page.privacy', () => <PlaceholderPage titleKey="page.privacy" />, false],
+  ['/about', 'page.about', AboutPage, true],
+  ['/privacy', 'page.privacy', PrivacyPage, true],
 ] as const;
 
 function PageLoading() {

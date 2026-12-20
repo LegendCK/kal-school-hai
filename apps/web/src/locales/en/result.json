@@ -331,5 +331,61 @@
     "resultNote": "The result at the top of this page, from your document alone, has not changed.",
     "nothingChanged": "What you typed is the same as what we read, so there is nothing new to compare.",
     "partial": "partly legible: starts {{value}}"
+  },
+  "about": {
+    "intro": "Kal School Hai? compares a school circular you upload with saved copies of official orders for Lucknow, and tells you what it found and why.",
+    "whatTitle": "What we compare",
+    "what1": "We read your document: digital PDFs by their own text, photos and scans with Tesseract.js, a free, open-source text reader that runs on the server, with English and Hindi.",
+    "what2": "We pick out the details that identify an order and what it instructs: who issued it, its date and reference number, the classes and school types it covers, its dates and timings.",
+    "what3": "Fixed rules, written in code and tested, compare those details with the saved orders for your class, school type and date. The same input always gives the same result.",
+    "savedTitle": "What “saved copy” means",
+    "saved1": "A saved order is one we found on an official site and recorded by hand, with a link to where it was published. We compare with these saved records, not with any government system.",
+    "saved2": "Saved copies can be out of date. A newer order may exist that we have not saved yet.",
+    "outcomesTitle": "The six results",
+    "outcomes": {
+      "MATCH": "Your circular matches a saved official order that applies to your class and date.",
+      "CONFLICT": "It refers to a saved order, but some details differ. Both values are shown.",
+      "SUPERSEDED": "It matches a saved order, but a newer saved order applies to your class and date.",
+      "UNVERIFIED": "We did not find it in our saved orders. This does not mean the circular is false.",
+      "REVIEW_REQUIRED": "We could not read it clearly enough to compare. Try a clearer photo, or type a date you can read.",
+      "NOT_APPLICABLE": "It is for another district, other classes or another school type."
+    },
+    "notFoundTitle": "“Not found” does not mean the circular is false",
+    "notFound": "Our saved set is small and made by hand. A real order we have not saved yet will show as not found. A result is about the document you uploaded, and never about whether a particular school is running.",
+    "limitsTitle": "Known limits",
+    "limits": [
+      "Only Lucknow district, and only the orders we have saved.",
+      "Handwriting, stamps, low light and blur can make text unreadable. We then say so instead of guessing.",
+      "Notices issued by a school itself are not covered.",
+      "This result does not determine the school's operating status.",
+      "Some samples and two demo orders are synthetic and labelled as such."
+    ],
+    "aiTitle": "How AI is used",
+    "ai1": "No AI model decides anything here. Text is read by Tesseract.js, open-source OCR. The verdict comes from fixed, tested rules in code.",
+    "ai2": "This prototype uses free, open-source OCR by default. It does not use any paid AI or OCR service.",
+    "ai3": "AI-tool disclosure: the code and documents of this project were written with the help of an AI coding assistant (Claude Code). The project team reviewed, tested and is responsible for the result.",
+    "repo": "Source code and issue tracker"
+  },
+  "privacyPage": {
+    "intro": "We ask for as little as possible and keep it for as short a time as possible.",
+    "storeTitle": "What we keep",
+    "store": [
+      "The file you upload, so that it can be read.",
+      "The text read from it and the details we found.",
+      "Your selection: class, school type and date.",
+      "The result, and any value you type in “Can you read it on your copy?”."
+    ],
+    "notTitle": "What we never ask for",
+    "not": "Your name, phone number, email, address or your school's name. There are no accounts, no analytics and no cookies.",
+    "howLongTitle": "How long",
+    "howLong1": "Results are kept for 7 days, then deleted. In the cloud design, uploaded files are removed after at most 1 day.",
+    "howLong2": "In this local version, everything is held in the memory of the local server on the computer running it, and is erased when that server stops.",
+    "deleteTitle": "Delete now",
+    "delete": "Every result page has a “Delete my upload now” button. It deletes the check, the file you uploaded and the text read from it.",
+    "logsTitle": "Logs",
+    "logs": "The server logs only technical facts about each request (which kind of request, status, time taken). It does not log your file, its text or the values you type.",
+    "disclaimerTitle": "Disclaimer",
+    "disclaimer": "This is an independent hackathon prototype. It is not run by or affiliated with any government. A result compares your document with saved copies of official orders; it does not determine the school's operating status. Saved copies can be out of date. Please check with the school and the official page.",
+    "contact": "Questions or problems: open an issue in the project's repository."
   }
 }

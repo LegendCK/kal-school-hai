@@ -96,8 +96,8 @@ describe('routes (FRONTEND 2)', () => {
     });
   }
 
-  it('check, result and saved-orders pages are lazy routes; landing, about and privacy are not', () => {
-    expect(ROUTES.filter((r) => r[3]).map((r) => r[0])).toEqual(['/check', '/check/:verificationId', '/orders', '/orders/:orderId']);
+  it('every page but the landing page is a lazy route (M6: about and privacy too, to keep the initial budget)', () => {
+    expect(ROUTES.filter((r) => r[3]).map((r) => r[0])).toEqual(['/check', '/check/:verificationId', '/orders', '/orders/:orderId', '/about', '/privacy']);
   });
 
   it('a lazy page shows a loading status inside the shell until its code arrives', async () => {

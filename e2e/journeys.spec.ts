@@ -295,3 +295,18 @@ test.describe('J-10 Browse saved orders', () => {
     await expect(page).toHaveURL(/\/orders$/);
   });
 });
+
+test.describe('About and privacy', () => {
+  test('footer links: how it works with the AI-tool disclosure, and privacy with the disclaimer', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('navigation', { name: 'Footer' }).getByRole('link', { name: 'How AI is used' }).click();
+    await expect(page).toHaveURL(/\/about#ai$/);
+    await expect(page.locator('#ai')).toContainText('No AI model decides anything here.');
+    await expect(page.locator('#ai')).toContainText('AI coding assistant');
+    await expectNoForbiddenWording(page);
+    await page.getByRole('navigation', { name: 'Footer' }).getByRole('link', { name: 'Privacy' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Privacy and disclaimer' })).toBeVisible();
+    await expect(page.getByRole('main')).toContainText("it does not determine the school's operating status");
+    await expectNoForbiddenWording(page);
+  });
+});

@@ -118,6 +118,8 @@ Methodology in plain language: what is compared, what "saved copy" means, the si
 ### 4.6 Privacy `/privacy`
 What we store (file 1 day, OCR text 7 days, result 7 days), what we do not collect (names, phone numbers, school names), logs, deletion button, contact (repo issues).
 
+**As built (M6 slice 4):** `/about` and `/privacy` are real pages (lazy routes, copy in `locales/en/result.json`). About: what is compared (Tesseract.js, fixed rules), what "saved copy" means, the six results with their titles, "not found" does not mean the circular is false, known limits (including the two standing sentences and the labelled synthetic samples and demo orders), and `#ai`: no AI model decides anything, free open-source OCR by default, and the AI-tool disclosure (code and documents written with the help of an AI coding assistant, Claude Code; the team reviewed and tested them), with the repository link. Privacy: what is kept, what is never asked for, 7-day results and the cloud design's 1-day file limit, the local version (memory of the local server, erased when it stops), deletion, logs (technical facts only), the disclaimer and a contact link (repository issues). `/about/aws` (section 13) needs a deployed stack and is deferred with M2-live.
+
 ## 5. Component inventory
 
 All components are function components with TypeScript props; no class components. "Loading/Error" columns describe the component's own behaviour.
