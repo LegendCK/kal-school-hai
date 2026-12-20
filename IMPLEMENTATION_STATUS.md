@@ -127,6 +127,43 @@ Everything below ran on this machine without AWS credentials. Nothing was deploy
   - Public and Admin return the generic 500.
 - Local invokes therefore prove packaging, runtime and fail-closed start-up. Request behaviour is proven by the in-process tests with mocked clients.
 
+### Slice 3: least-privilege IAM (CS-04) and the owner-run IAM audit (20 Dec 2026)
+
+**IAM per function (default parameters), as asserted in `tests/m2/iam.test.ts`:**
+
+| Function | Grants |
+| --- | --- |
+| PublicApiFunction | **Orders:** `GetItem` and `Query` on the table and gsi1. **Verifications:** `Get/Put/Update/DeleteItem` (keys `VER#`, `UPL#`, `IDEM#`). **Ops:** `GetItem` and `UpdateItem` (keys `RL#`, `CAP#`, `INDEX#`). **Data bucket:** `uploads/*` Put/Get/Delete, `ocr/*` Get/Delete, `ready/*` Get, and `ListBucket`. **Corpus:** `orders/*` Get, for presigned saved-copy links. **Other:** `lambda:InvokeFunction` on `ksh-<stage>-process`; `ssm:GetParameter` on `flags` and `ip-hash-secret`. |
+| AdminApiFunction | `ssm:GetParameter` on `ip-hash-secret` only. No routes. |
+| ProcessFunction | **Orders:** `GetItem` and `Query` on the table and gsi1. **Verifications:** `GetItem` and `UpdateItem` (keys `VER#`). **Ops:** `GetItem` (keys `INDEX#`). **Data bucket:** `uploads/*` Get, `ocr/*` Get/Put, and `ListBucket`. **Other:** `lambda:InvokeFunction` on itself (requeue); `ssm:GetParameter` on `ip-hash-secret`. |
+
+**How the tests enforce this:**
+- Grants must equal the table above exactly, so any widening fails the test and needs review.
+- No Allow statement may use a wildcard action, a `*` resource (outside Textract), `iam:*`, `sts:*` or `PassRole`.
+- Every DynamoDB statement has `dynamodb:LeadingKeys`.
+- Process has no corpus access, no flags, no `DeleteItem`, `PutItem` or `DeleteObject`.
+- Each function uses a SAM-generated role; there are no extra IAM roles, users or policies.
+- The grants are tied to the code:
+  - every SDK command in `adapters/aws` must map to a granted action;
+  - every DynamoDB key prefix the adapters use must be allowed to some role or to the publisher policy.
+- `CorpusPublisherPolicy` is attached to nothing and has no `Delete`, `*`, `iam:` or `sts:` action.
+
+**Paid providers:**
+- Defaults: no `textract:` or `bedrock:` action on any role.
+- `EnableTextract=true` adds exactly `DetectDocumentText`, `StartDocumentTextDetection` and `GetDocumentTextDetection`, to Process only.
+- `EnableBedrock=true` adds only `bedrock:InvokeModel` on one foundation model in the stack's own Region.
+  - Tightened in this slice: it previously also allowed `bedrock:*::foundation-model/*` and an inference profile, which conflicted with the no-cross-Region rule.
+  - Bedrock remains unused and is not wired into the code.
+
+**`scripts/audit-iam.sh`:** written, **not executed**. It is for the owner to run after an owner-approved deployment.
+- It refuses unless `KSH_LIVE_AWS_CONFIRM=audit-iam` is set, and refuses under `CI` or `VITEST`.
+- It requires `--profile` and `--stack`, and is fixed to `ap-south-1`.
+- It uses only read-only, free calls: `cloudformation describe-stack-resource`, `iam get-role`, `iam list-attached-role-policies`, `iam simulate-principal-policy` and `sts get-caller-identity`.
+- It runs 22 checks.
+- `tests/m2/owner-scripts.test.ts` checks the subcommand allow-list and that the guards come before the first AWS call. It also runs the script under bash with a recording `aws` stand-in: refused (exit 2) without the confirmation and under CI or tests, and `aws` was never called.
+
+**Validation:** typecheck 0 errors; `npx vitest run` 56 files, 991 passed, 20 todo; `sam validate --lint` valid; `cfn-lint 1.64.0 --regions ap-south-1` exit 0.
+
 ---
 
 ## M5: frontend core (branch `m5-frontend`, from `main` `5969e87`; in progress, local only)

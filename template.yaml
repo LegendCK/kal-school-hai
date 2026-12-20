@@ -45,7 +45,7 @@ Parameters:
   BedrockModelId:
     Type: String
     Default: ''
-    Description: Inference profile id, only when EnableBedrock is true.
+    Description: In-Region foundation model id, only when EnableBedrock is true.
   OcrProvider:
     Type: String
     Default: tesseract
@@ -483,9 +483,8 @@ Resources:
               - Sid: BedrockInvokeConfiguredModel
                 Effect: Allow
                 Action: bedrock:InvokeModel
-                Resource:
-                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockModelId}'
-                  - !Sub 'arn:${AWS::Partition}:bedrock:*::foundation-model/*'
+                # One model, in this stack's Region only: no cross-Region inference profile, no wildcard model.
+                Resource: !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${BedrockModelId}'
           - !Ref AWS::NoValue
     Metadata:
       BuildMethod: esbuild
