@@ -1,6 +1,6 @@
 # M2 runbook: local SAM work now, owner-approved deployment later
 
-Status on 20 Dec 2026: **M2-local complete. M2-live DEFERRED, NOT PASSED.** Nothing in this repository has been deployed, and no AWS resource exists for it. Every command in parts 4–6 contacts the live AWS account. Run one only after you have approved that specific step; approving one step does not approve the next.
+Status on 20 Dec 2026: **M2-local complete. M2-live DEFERRED / OUT OF SCOPE FOR THIS SUBMISSION (owner decision): nothing in parts 4–6 is to be run for the submission.** Nothing in this repository has been deployed, and no AWS resource exists for it. Every command in parts 4–6 contacts the live AWS account. Run one only after you have approved that specific step; approving one step does not approve the next.
 
 ## 1. Local setup (no AWS account needed)
 

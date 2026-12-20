@@ -6,6 +6,15 @@ Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** 
 
 ---
 
+## Submission scope decision (owner, 20 Dec 2026): local-first; M2-live DEFERRED / OUT OF SCOPE FOR THIS SUBMISSION
+
+- **AWS deployment is stopped for this submission.** M2-live and every check that needs a deployed stack (AWS-01..AWS-12, PRE-08, PRE-09, P-10 on `dev`, the dev/prod smoke, budget and alarm checks, the CloudFront recording) are **DEFERRED / OUT OF SCOPE FOR THIS SUBMISSION**. None of them is passed, and none is claimed.
+- **No further AWS actions:** no Support cases or emails, no Service Quotas requests, no change sets or deployments, no AWS resources created, changed or deleted, no live scripts (deployment, corpus publishing, budget), no account upgrade or paid support plan.
+- **M2 work is kept intact but unused:** the AWS adapters, `template.yaml`, IAM, scripts, `docs/M2_RUNBOOK.md` and the `AWS_SAM_LOCAL` guard stay as built and tested. The default adapter stays `memory`; the local execution path (dev server, web app, Tesseract.js, local corpus) has no AWS dependency.
+- **Remaining work is local:** M6 (evidence UI, i18n, accessibility), the local parts of M7 (hardening, full local e2e, security tests) and M8 (submission documents), then a final local acceptance pass. The demo is recorded from the local app, not from a deployed URL.
+
+---
+
 ## M2: infrastructure, M2-local only (branch `m2-infra`, from `m5-frontend` `c3744bb`; M2-local accepted by the owner, 20 Dec 2026; M2-live DEFERRED, NOT PASSED)
 
 **Owner direction (20 Dec 2026):** the target is **AWS local development only**. M2-local is built and validated with SAM CLI, Docker and local event fixtures, with no AWS credentials. **M2-live and every deployment-dependent check (AWS-01..AWS-12, PRE-08, P-10 on dev) are DEFERRED, not passed.** Deployment scripts may be written and tested with mocks but are never run. Deployment needs separate, explicit owner approval.
