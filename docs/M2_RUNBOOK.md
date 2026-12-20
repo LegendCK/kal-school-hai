@@ -21,7 +21,7 @@ Before any local command, remove AWS credentials from the shell. `scripts/m2/loc
 |---|---|
 | Unit, contract and M2 tests (mocked AWS) | `npm run typecheck && npx vitest run` |
 | End-to-end in Chrome (local dev server) | `npm run e2e` |
-| Corpus | `npm run corpus:validate`; `npm run corpus:publish -- --stage dev --offline` (plan only, no network) |
+| Corpus | `npm run corpus:validate`; `npm run corpus:publish -- --stage dev --offline` (plan only, no network). Publishing is idempotent: unchanged inputs plan zero writes. `--refresh-index` is an explicit opt-in: it re-stamps `indexedAt`, which records a successful review or revalidation of the official corpus. Use it only after that review, never as a routine re-run |
 | Template | `sam validate --lint`; `cfn-lint --regions ap-south-1 -- template.yaml` |
 | Build | `sam build`, then `node scripts/m2/check-lambda-build.mjs` |
 | Lambda on Docker | `scripts/m2/local-invoke.sh`. Each function starts on the `nodejs26.x` image and stops at the SAM-local refusal, so no AWS request is made |
@@ -52,11 +52,13 @@ The full list with settings is in [INFRASTRUCTURE_DEPLOYMENT.md](INFRASTRUCTURE_
 1. Confirm the Region is `ap-south-1`: AWS Settings > View all projects > Overview > Additional Info > Region.
 2. Check the account plan: `aws freetier get-account-plan-state`. On the FREE plan, confirm every service in part 3 is on the supported list. Check CloudFront, API Gateway, Lambda, DynamoDB, S3, CloudWatch, SNS and SSM in particular.
 3. Check the Lambda concurrency quota: `aws lambda get-account-settings --region ap-south-1`.
-   - **Deployment blocker to check:** the template reserves 5 (process) + 2 (admin) = 7 concurrent executions.
-   - AWS requires at least 10 to stay unreserved, so `ConcurrentExecutions` must be 17 or more.
-   - Some new accounts start at 10. Then the deploy fails, and you would decide between a quota increase and a template change (not made, because concurrency 5 is a documented spend control).
+   - **Deployment blocker to check:** the template reserves 5 (process) + 2 (admin) = 7 concurrency units.
+   - Lambda always keeps 100 units of the account's Region quota unreserved. A reservation that would leave fewer than 100 unreserved is refused.
+   - **General formula:** required `ConcurrentExecutions` ≥ 100 + (sum of reserved concurrency of every function in the Region, including this stack's).
+   - For this stack alone, with no other reservations in `ap-south-1`: 100 + 7 = **107**. If other functions in the Region already reserve R units, the minimum is 107 + R.
+   - Some new accounts start with a quota well below this (for example 10). Then the deploy fails, and you would decide between a quota increase request and a template change. Neither has been made, because concurrency 5 on the process function is a documented spend control.
 4. Create the IP-hash secret (PRE-05): `aws ssm put-parameter --name /ksh/dev/ip-hash-secret --type SecureString --value <random 32+ bytes> --region ap-south-1`.
-5. Arm64 OCR is unverified. Tesseract was confirmed on x86_64 only, because it aborts under arm64 emulation. Either deploy with `LambdaArchitecture=x86_64`, or deploy on `arm64` and treat the first real OCR request as the check.
+5. **Tesseract on arm64 is BLOCKED, not passed.** It was confirmed on x86_64 only, because the WASM aborts under arm64 emulation on this x86_64 machine. The template default stays `arm64`. The first real OCR request on a deployed `arm64` function is the verification. Changing `LambdaArchitecture` would be a separate owner decision with its own reasons. It is not a way to mark this item passed.
 
 ## 5. Deployment (owner-run, after approval)
 
@@ -76,7 +78,11 @@ Review the change set before confirming. Then, in this order:
 
 The exact flags are at the top of each script and in [INFRASTRUCTURE_DEPLOYMENT.md](INFRASTRUCTURE_DEPLOYMENT.md) §9. Each script refuses to run without its `KSH_LIVE_AWS_CONFIRM` value.
 
-Known risk to watch on the first deploy: the HTTP API sets per-route throttling (`RouteSettings`) for all 17 routes. If CloudFormation reports a route key it cannot find, the stage was created before its routes. The fix is a template change, which would come back to you first.
+**Deferred first-deployment verification item: per-route throttling.**
+- The HTTP API sets per-route throttling (`RouteSettings`) for all 17 routes.
+- This has not been verified against CloudFormation. Local validation (`sam validate --lint`, `cfn-lint`) cannot show whether the stage is created after its routes.
+- On the first deploy, confirm the stack creates without a route-key error. Then confirm with `aws apigatewayv2 get-stage` that the 17 route settings are present.
+- If CloudFormation reports a route key it cannot find, the template needs a change, and that change comes back to the owner first. The template is unchanged for now.
 
 ## 6. Estimated costs (estimates only, not quotes)
 

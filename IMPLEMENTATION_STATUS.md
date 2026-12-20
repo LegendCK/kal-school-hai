@@ -6,14 +6,19 @@ Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** 
 
 ---
 
-## M2: infrastructure, M2-local only (branch `m2-infra`, from `m5-frontend` `c3744bb`; M2-local complete, awaiting owner review; M2-live DEFERRED, NOT PASSED)
+## M2: infrastructure, M2-local only (branch `m2-infra`, from `m5-frontend` `c3744bb`; M2-local accepted by the owner, 20 Dec 2026; M2-live DEFERRED, NOT PASSED)
 
 **Owner direction (20 Dec 2026):** the target is **AWS local development only**. M2-local is built and validated with SAM CLI, Docker and local event fixtures, with no AWS credentials. **M2-live and every deployment-dependent check (AWS-01..AWS-12, PRE-08, P-10 on dev) are DEFERRED, not passed.** Deployment scripts may be written and tested with mocks but are never run. Deployment needs separate, explicit owner approval.
 
 ### M2-local acceptance (20 Dec 2026)
 
+**Owner decision (20 Dec 2026):** M2-local is accepted. **M2-live and every deployment-dependent test remain DEFERRED, NOT PASSED:** AWS-01 to AWS-12 against a deployment, AWS-12 live, PRE-08, P-10 on `dev`, Tesseract on real arm64, and the per-route throttling check. None of them is counted as passed.
+
 **No AWS account was used.** No AWS credentials were present in any test, build or invoke. No cloud resource was created, changed or deleted, and no deployment, budget, IAM audit, live corpus publish or live smoke ran.
-- One exception is recorded under slice 2: three early local invokes each sent one SSM request to the public endpoint, signed with SAM's placeholder credentials and rejected by AWS. That path is now closed.
+- **One exception, recorded in full under slice 2 ("Safety incident and fix"):**
+  - Three early `sam local invoke` runs (Public, Admin, Process) each sent one SSM request to the public AWS endpoint, because `sam local invoke` ignores `--container-env-vars`.
+  - The requests were signed with SAM's built-in placeholder credentials, not the owner's, and AWS rejected them as an invalid security token. Nothing was created or charged.
+  - Fixed by the `AWS_SAM_LOCAL` guard: configuration and client construction refuse AWS adapters inside SAM's emulator, so local invokes stop before any client exists. Verified afterwards with `--skip-pull-image`.
 - The only AWS-hosted endpoint contacted on purpose was the public image registry, for the one-time Lambda image pull in the slice 2 preflight. It needs no account.
 
 **Exit criteria:**
@@ -48,9 +53,9 @@ Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** 
 **Deferred and open items:**
 - M2-live as a whole.
 - OCR on real arm64.
-- The Lambda concurrency quota must be 17 or more for the reserved 5 + 2, otherwise the first deploy fails (runbook 4.3). This is an owner decision if it is lower.
-- `RouteSettings` ordering risk on the first deploy.
-- The indexedAt-versus-zero-writes interpretation (`--refresh-index`), to be confirmed by the owner.
+- Lambda keeps 100 concurrency units unreserved, so the Region quota must be at least 100 + all reserved concurrency in the Region. For this stack alone (5 + 2 reserved) that is **107**, or 107 + R if other functions already reserve R units. Otherwise the first deploy fails (runbook 4.3). This is an owner decision if the quota is lower. *(Corrected 20 Dec 2026: an earlier version of this note said 10 unreserved and a minimum of 17, which was wrong.)*
+- Per-route throttling (`RouteSettings`): a deferred first-deployment verification item (runbook 5). The template is unchanged.
+- `--refresh-index` (owner-confirmed, 20 Dec 2026) stays an explicit opt-in. `indexedAt` records a successful review or revalidation of the official corpus, not a routine publisher run. A publish with unchanged inputs plans zero writes.
 - Admin endpoints #16-#20 remain deferred, with no routes.
 - ESLint remains deferred to M3.
 
@@ -251,7 +256,9 @@ Everything below ran on this machine without AWS credentials. Nothing was deploy
 - An order is written only when its `contentHash` differs from the stored one, and a saved file only when its `sha256` differs.
 - `INDEX#<district>/META` is rewritten only when that district's orders or files changed, its counts differ, it is missing, or `--refresh-index` is given.
 - So a second publish of unchanged inputs **plans zero writes**.
-- **Interpretation to confirm:** BACKEND 7.2 says each publish sets `indexedAt = now`, and the M2 exit criterion requires zero writes on a repeat publish. Re-stamping freshness without a content change is therefore an explicit `--refresh-index`.
+- **Owner-confirmed (20 Dec 2026):** BACKEND 7.2 says each publish sets `indexedAt = now`, and the M2 exit criterion requires zero writes on a repeat publish.
+  - Resolution: `--refresh-index` is an explicit opt-in. `indexedAt` means the official corpus was successfully reviewed or revalidated at that time; it does not record a routine publisher run.
+  - Without content changes and without the flag, nothing is written.
 - A plan made before another publish is refused at apply by the revision condition.
 
 **Offline plan of the committed corpus:** 2 orders new (revision 0 to 1), index `UP-LKO` 2 orders and 2 verdict-eligible; 7 DynamoDB items, 0 S3 objects (no saved originals are committed).

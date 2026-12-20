@@ -3,7 +3,8 @@
 //
 // Idempotent by construction: an order is written only when its contentHash differs from the stored CURRENT item,
 // a saved original only when the stored object's sha256 differs, and index metadata only when its content changes
-// (counts, a written order or file in that district) or the operator asks with --refresh-index. A second publish of
+// (counts, a written order or file in that district) or the operator asks with --refresh-index (indexedAt records a
+// successful official-corpus review/revalidation, not a routine run). A second publish of
 // unchanged inputs therefore plans zero writes. Nothing is ever deleted: an order is retired with status WITHDRAWN.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';

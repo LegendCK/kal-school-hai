@@ -2,7 +2,8 @@
 //   npm run corpus:publish -- --stage dev --offline                 plan against an empty target; no network at all
 //   npm run corpus:publish -- --stage dev                           plan against the deployed stack (reads only)
 //   npm run corpus:publish -- --stage dev --apply --actor <name>    write the plan
-// Options: --refresh-index re-stamps indexedAt even when nothing changed (one write per district).
+// Options: --refresh-index re-stamps indexedAt even when nothing changed (one write per district). indexedAt records a
+// successful review/revalidation of the official corpus, so use the flag only after that review, never routinely.
 //
 // Dry-run is the default; nothing is written without --apply. Every mode except --offline contacts the live AWS
 // account, so it needs the owner's deliberate KSH_ALLOW_LIVE_AWS=1 (the guarded client factories refuse otherwise)
