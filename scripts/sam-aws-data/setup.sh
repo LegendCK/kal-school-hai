@@ -38,7 +38,6 @@ echo "account $(mask "$ACCOUNT"), Region $REGION, developer role ${DEV_ROLE_ARN#
 BUCKET="ksh-localdev-data-$ACCOUNT-$REGION"
 TAGS_KV='Key=Project,Value=KalSchoolHai Key=Stage,Value=localdev'
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
-win() { cygpath -m "$1" 2>/dev/null || printf '%s' "$1"; }
 
 say "S3 bucket $BUCKET"
 if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then echo "exists"; else
@@ -54,7 +53,7 @@ cat > "$TMP/lifecycle.json" <<'JSON'
  {"ID":"expire-ocr","Status":"Enabled","Filter":{"Prefix":"ocr/"},"Expiration":{"Days":7}},
  {"ID":"abort-multipart","Status":"Enabled","Filter":{"Prefix":""},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":1}}]}
 JSON
-aws s3api put-bucket-lifecycle-configuration --bucket "$BUCKET" --lifecycle-configuration "file://$(win "$TMP/lifecycle.json")"
+aws s3api put-bucket-lifecycle-configuration --bucket "$BUCKET" --lifecycle-configuration "file://$(win "$TMP/lifecycle.json")" >/dev/null
 cat > "$TMP/cors.json" <<'JSON'
 {"CORSRules":[{"AllowedMethods":["POST"],"AllowedOrigins":["http://127.0.0.1:5173","http://localhost:5173","http://127.0.0.1:4173"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":600}]}
 JSON
@@ -103,7 +102,7 @@ if aws ssm describe-parameters --parameter-filters Key=Name,Values=/ksh/localdev
   echo "/ksh/localdev/ip-hash-secret exists"
 else
   # The value is generated here, written only to a private temporary file for the CLI, and never printed.
-  node -e 'const c=require("crypto");require("fs").writeFileSync(process.argv[1],JSON.stringify({Name:"/ksh/localdev/ip-hash-secret",Type:"SecureString",Tier:"Standard",Description:"Kal School Hai Mode B IP-hash key",Value:c.randomBytes(32).toString("hex"),Tags:[{Key:"Project",Value:"KalSchoolHai"},{Key:"Stage",Value:"localdev"}]}),{mode:0o600})' "$TMP/secret.json"
+  node -e 'const c=require("crypto");require("fs").writeFileSync(process.argv[1],JSON.stringify({Name:"/ksh/localdev/ip-hash-secret",Type:"SecureString",Tier:"Standard",Description:"Kal School Hai Mode B IP-hash key",Value:c.randomBytes(32).toString("hex"),Tags:[{Key:"Project",Value:"KalSchoolHai"},{Key:"Stage",Value:"localdev"}]}),{mode:0o600})' "$(win "$TMP/secret.json")"
   aws ssm put-parameter --cli-input-json "file://$(win "$TMP/secret.json")" >/dev/null
   rm -f "$TMP/secret.json"
   echo "/ksh/localdev/ip-hash-secret created (SecureString, aws/ssm key)"
@@ -153,7 +152,7 @@ const p = {
   OCR_PROVIDER: "tesseract", OCR_PROVIDER_FALLBACK: "none", ENABLE_TEXTRACT: "false", ENABLE_BEDROCK: "false", TESSERACT_LANGS: "eng+hin",
 };
 require("fs").writeFileSync(out, JSON.stringify({ Parameters: p }, null, 2) + "\n");
-' "$ACCOUNT" "$REGION" "$BUCKET" "$STATE/env.sam-aws-data.json"
+' "$ACCOUNT" "$REGION" "$BUCKET" "$(win "$STATE/env.sam-aws-data.json")"
 : > "$STATE/no-aws-config"; : > "$STATE/no-aws-credentials"
 echo "written"
 

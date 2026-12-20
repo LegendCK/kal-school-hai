@@ -75,6 +75,22 @@ describe('Mode B setup script', () => {
   });
 });
 
+describe('Mode B start script', () => {
+  const start = readFileSync(join(ROOT, 'scripts/sam-aws-data/start.sh'), 'utf8');
+  const template = readFileSync(join(ROOT, 'template.yaml'), 'utf8');
+  it("runs the functions with the Docker host's architecture (no QEMU emulation), leaving the template default for AWS", () => {
+    expect(start).toContain("docker info --format '{{.Architecture}}'");
+    expect(start).toContain('--parameter-overrides "LambdaArchitecture=$LOCAL_ARCH"');
+    expect(start).toMatch(/sam build "\$\{ARCH\[@\]\}"/);
+    expect(start).toMatch(/COMMON=\("\$\{ARCH\[@\]\}"/);
+    expect(template).toMatch(/LambdaArchitecture:\r?\n\s+Type: String\r?\n\s+Default: arm64/);
+  });
+  it('invokes Lambda only on the local SAM endpoint, never deploys', () => {
+    expect(start).toContain('sam local start-lambda');
+    expect(start).not.toMatch(/sam deploy|sam sync|aws lambda invoke/);
+  });
+});
+
 describe('corpus publish with the SYNTHETIC demo orders', () => {
   it('adds the two syn- orders on dev, and refuses them on prod', () => {
     const plain = readCorpus(ROOT, 'dev', '2026-12-20');

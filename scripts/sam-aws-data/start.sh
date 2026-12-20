@@ -5,7 +5,7 @@
 # Lambda containers reach the local Lambda endpoint as host.docker.internal:3001 (inside a container, localhost is
 # the container itself). Nothing is deployed; Lambda never runs in AWS.
 #
-# Usage: npm run aws:start      (then open http://127.0.0.1:5173; stop with npm run aws:stop)
+# Usage: npm run aws:start      (keeps running; open http://127.0.0.1:5173; Ctrl+C or npm run aws:stop stops it)
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 find_tools
 load_state
@@ -19,8 +19,17 @@ say "Credentials: role $ROLE_NAME (temporary, kept in memory only)"
 assume_app_role
 echo "ok: account $(mask "$KSH_ACCOUNT_ID"), Region $REGION, role $ROLE_NAME; valid for up to 1 hour (restart after that)"
 
-say "sam build"
-(cd "$ROOT" && sam build > "$STATE/logs/build.log" 2>&1) || die "sam build failed (see .ksh-localdev/logs/build.log)"
+# Run the functions with the Docker host's architecture. The template default (arm64) is for AWS; an arm64
+# container on an x86_64 host runs under QEMU emulation, where Tesseract's WASM failed to decode PNGs
+# ("libpng error: bad adaptive filter value") and every OCR read came back unreadable.
+case "$(docker info --format '{{.Architecture}}' 2>/dev/null)" in
+  aarch64|arm64) LOCAL_ARCH=arm64 ;;
+  *) LOCAL_ARCH=x86_64 ;;
+esac
+ARCH=(--parameter-overrides "LambdaArchitecture=$LOCAL_ARCH")
+
+say "sam build (local architecture $LOCAL_ARCH)"
+(cd "$ROOT" && sam build "${ARCH[@]}" > "$STATE/logs/build.log" 2>&1) || die "sam build failed (see .ksh-localdev/logs/build.log)"
 echo "ok"
 
 winpid() { cat "/proc/$1/winpid" 2>/dev/null || echo "$1"; }
@@ -30,19 +39,23 @@ start_bg() { # name log command...
   echo "$name $(winpid $!)" >> "$STATE/pids"
 }
 fail() { "$(dirname "${BASH_SOURCE[0]}")/stop.sh" >/dev/null 2>&1 || true; die "$1"; }
-COMMON=(--env-vars "$STATE/env.sam-aws-data.json" --region "$REGION" --skip-pull-image --warm-containers LAZY)
+COMMON=("${ARCH[@]}" --env-vars "$(win "$STATE/env.sam-aws-data.json")" --region "$REGION" --skip-pull-image --warm-containers LAZY)
 
 say "SAM local Lambda endpoint (process function) on 127.0.0.1:$LAMBDA_PORT"
 start_bg lambda "$STATE/logs/lambda.log" sam local start-lambda --port "$LAMBDA_PORT" "${COMMON[@]}"
 wait_http "http://127.0.0.1:$LAMBDA_PORT/" 90 || fail "the local Lambda endpoint did not start (see .ksh-localdev/logs/lambda.log)"
+echo "lambda-listener $(pid_on_port "$LAMBDA_PORT")" >> "$STATE/pids"
 # Container-to-host check: a container must reach it as host.docker.internal.
-docker run --rm public.ecr.aws/docker/library/busybox:latest wget -q -O /dev/null -T 5 "http://host.docker.internal:$LAMBDA_PORT/" 2>&1 | grep -q "404\|^$" \
-  || fail "containers cannot reach the local Lambda endpoint at host.docker.internal:$LAMBDA_PORT"
+# SAM answers GET / with 404, which proves the connection; a refused or timed-out connection says so instead.
+PROBE="$(docker run --rm public.ecr.aws/docker/library/busybox:latest wget -O /dev/null -T 5 "http://host.docker.internal:$LAMBDA_PORT/" 2>&1 || true)"
+[[ "$PROBE" == *"Connecting to host.docker.internal"* && ( "$PROBE" == *"404"* || "$PROBE" == *"saving to"* ) ]] \
+  || fail "containers cannot reach the local Lambda endpoint at host.docker.internal:$LAMBDA_PORT ($PROBE)"
 echo "ok (reachable from containers as host.docker.internal:$LAMBDA_PORT)"
 
 say "SAM local API (public API function) on 127.0.0.1:$API_PORT"
 start_bg api "$STATE/logs/api.log" sam local start-api --port "$API_PORT" "${COMMON[@]}"
 wait_http "http://127.0.0.1:$API_PORT/v1/health" 120 || fail "the local API did not start (see .ksh-localdev/logs/api.log)"
+echo "api-listener $(pid_on_port "$API_PORT")" >> "$STATE/pids"
 # The first request builds the runtime: identity check, local Lambda endpoint probe, SSM reads.
 HEALTH="$(curl -s --max-time 120 "http://127.0.0.1:$API_PORT/v1/health")"
 printf '%s' "$HEALTH" | grep -q '"adapters":"sam-aws-data"' || fail "the API is not in Mode B: $HEALTH"
@@ -53,5 +66,9 @@ echo "ok: Mode B, ready"
 say "Web app on http://127.0.0.1:$WEB_PORT"
 KSH_API_TARGET="http://127.0.0.1:$API_PORT" start_bg web "$STATE/logs/web.log" npm run dev:web
 wait_http "http://127.0.0.1:$WEB_PORT/" 60 || fail "the web app did not start (see .ksh-localdev/logs/web.log)"
+echo "web-listener $(pid_on_port "$WEB_PORT")" >> "$STATE/pids"
 
-say "Running. Open http://127.0.0.1:$WEB_PORT   (status: npm run aws:status, stop: npm run aws:stop)"
+say "Running. Open http://127.0.0.1:$WEB_PORT   (status: npm run aws:status; stop: Ctrl+C here, or npm run aws:stop)"
+# Stay in the foreground: Ctrl+C (or closing the terminal) stops everything started above.
+trap '"$(dirname "${BASH_SOURCE[0]}")/stop.sh"; exit 0' INT TERM HUP
+wait

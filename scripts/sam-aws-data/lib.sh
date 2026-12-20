@@ -17,6 +17,9 @@ export AWS_PAGER="" MSYS_NO_PATHCONV=1 AWS_EC2_METADATA_DISABLED=true SAM_CLI_TE
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN AWS_DEFAULT_PROFILE AWS_PROFILE \
   AWS_ENDPOINT_URL AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_CONTAINER_CREDENTIALS_RELATIVE_URI KSH_ALLOW_LIVE_AWS KSH_ALLOW_AWS_DATA
 
+# Windows form of a path for Windows programs (node, aws, sam): path conversion is off (MSYS_NO_PATHCONV=1).
+win() { cygpath -m "$1" 2>/dev/null || printf '%s' "$1"; }
+
 say() { printf '\n== %s\n' "$*"; }
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 mask() { local a="$1"; printf '%s****%s' "${a:0:4}" "${a: -4}"; }
@@ -59,8 +62,11 @@ assume_app_role() {
   [[ "$acct" == "$KSH_ACCOUNT_ID" ]] || die "the $APP_PROFILE credentials belong to another account"
   [[ "$arn" == arn:aws:sts::"$KSH_ACCOUNT_ID":assumed-role/"$ROLE_NAME"/* ]] || die "the $APP_PROFILE credentials are not the $ROLE_NAME role"
   # From here on no profile or config file can add other credentials.
-  export AWS_CONFIG_FILE="$STATE/no-aws-config" AWS_SHARED_CREDENTIALS_FILE="$STATE/no-aws-credentials" AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION"
+  export AWS_CONFIG_FILE="$(win "$STATE/no-aws-config")" AWS_SHARED_CREDENTIALS_FILE="$(win "$STATE/no-aws-credentials")" AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION"
 }
+
+# Windows process id listening on 127.0.0.1:<port>, if any.
+pid_on_port() { netstat -ano 2>/dev/null | awk -v a="127.0.0.1:$1" '$2 == a && $4 == "LISTENING" {print $5; exit}'; }
 
 wait_http() { # url seconds
   local i
