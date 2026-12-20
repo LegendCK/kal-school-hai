@@ -179,8 +179,13 @@ test.describe('J-5 CONFLICT', () => {
     const row = page.getByRole('region', { name: 'Your circular compared with the official order' }).locator('tr[data-differs="true"]');
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('Differs');
-    await expect(row.getByRole('cell').nth(0)).toHaveText('classes begin after 10:00');
-    await expect(row.getByRole('cell').nth(1)).toHaveText('classes begin after 09:30');
+    await expect(row.getByRole('cell').nth(0)).toContainText(/^classes begin after 10:00/);
+    await expect(row.getByRole('cell').nth(1)).toContainText(/^classes begin after 09:30/);
+    // M6 evidence: the uploaded value opens to the words as read; the official value names the saved order.
+    await row.getByRole('cell').nth(0).getByText('Where this comes from').click();
+    await expect(row.getByRole('cell').nth(0)).toContainText('Read from your document, page 1: “10:00');
+    await row.getByRole('cell').nth(1).getByText('Where this comes from').click();
+    await expect(row.getByRole('cell').nth(1).getByRole('link', { name: /From the saved order/ })).toHaveAttribute('href', '/orders/lko-dm-20261217-timing-01');
     await expectNoForbiddenWording(page);
   });
 });
@@ -247,5 +252,27 @@ test.describe('J-9 NOT_APPLICABLE', () => {
     await expect(page.getByRole('region', { name: 'Why' })).toContainText('The order is for other classes.');
     await expect(page.getByRole('region', { name: 'The official order we compared with' })).toContainText('Class 1 to Class 8');
     await expectNoForbiddenWording(page);
+  });
+});
+
+test.describe('J-10 Browse saved orders', () => {
+  test('the list, then one order: what it says, its relations and where it comes from; leads kept apart', async ({ page }) => {
+    await page.goto('/orders');
+    const list = page.getByRole('list', { name: 'Saved orders' });
+    await expect(list.locator('[data-order-id]')).toHaveCount(4);
+    await expect(page.getByText('Reported in the news or listed on the district site, not yet checked by us')).toBeVisible();
+    await list.getByRole('link', { name: 'DM Order Regarding Schools time (17-12-2026)' }).click();
+    await expect(page).toHaveURL(/\/orders\/lko-dm-20261217-timing-01$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'DM Order Regarding Schools time (17-12-2026)' })).toBeVisible();
+    const prov = page.getByRole('region', { name: 'Where this order comes from' });
+    await expect(prov).toContainText('Checked by the project owner against the original');
+    await expect(prov).toContainText('This project has not saved a copy of the original file.');
+    await expect(page.getByRole('region', { name: 'How this order relates to others' })).toContainText('We have not recorded any relation');
+    await expectNoForbiddenWording(page);
+    await page.goto('/orders/syn-bsa-20260105-timing-01');
+    await expect(page.getByRole('region', { name: 'What the order says' })).toContainText('Synthetic test order');
+    await expect(page.getByRole('region', { name: 'How this order relates to others' })).toContainText('Another saved order replaces this one:');
+    await page.getByRole('link', { name: 'All saved orders' }).click();
+    await expect(page).toHaveURL(/\/orders$/);
   });
 });

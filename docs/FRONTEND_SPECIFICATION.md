@@ -95,6 +95,8 @@ Skeletons per section while loading; on `404` (expired): EmptyState "This result
 - Deferred to M6 with the evidence panel: quote-chip popovers, `HowWeDecided` (rule trace) and "View our saved copy" (presigned file). Confidence shows as text ("Reading confidence 78%"), not dots.
 - The result, order, progress and privacy copy loads with the page (`locales/en/result.json`, merged into `common` by `lib/lazy-copy.ts`), to keep the initial JS budget.
 
+**As built (M6 slice 2):** each differing cell in the comparison table has a native disclosure, "Where this comes from": the uploaded value shows the words as read and the page; the official value names the saved order and links to `/orders/:id`. Popovers and bottom sheets were not needed. After the warnings, "Sources we compared with" lists each `OFFICIAL_SOURCE` with the official page and original-file links (new tab, `noopener noreferrer`), says when this project holds no saved copy (true of every corpus order today, so "View our saved copy" is never offered), and links to the order detail page. "How we decided" is a collapsed list of every `trace` entry, in order, with the rule id, a plain-language rule name, the outcome, and the engine's own detail marked `lang="en"`. Everything comes from the stored result: `/evidence` is not fetched separately.
+
 **Assisted review (BACKEND 6.11):** the correction UI (`POST …/corrections`, `GET …/review`) is **M6**, with the evidence panel and order detail (owner decision, 19 Dec 2026). The M5 result page shows `REVIEW_REQUIRED` from `result` only: the specific reasons in plain words, the fields actually read, unread fields as "not found in your document", and no value presented as confirmed. M5 never renders `review.assistedResult`.
 
 ### 4.4 Orders `/orders` and `/orders/:orderId`
@@ -105,6 +107,8 @@ List: OrderCard per eligible order (issuer, issue date, "classes covered", "vali
 - The index freshness uses the badge's rules, with a stale caution.
 - Empty, loading, malformed and network-error states are covered.
 - The relation timeline graphic and the detail page (`/orders/:id`, provenance) are M6, so the cards do not link to the placeholder.
+
+**As built (M6 slice 2, detail):** every order card title links to `/orders/:orderId`. The detail page shows the order's card, its relations both ways (outgoing from the order, incoming from `GET /orders/{id}/superseding`) with basis, scope and the order's own words when the basis is `STATED_IN_ORDER`, and a provenance card: issuing office as written, listing title and section, how it was checked ("checked by the project owner against the original"; "Synthetic demo record: no original document exists" for synthetic orders, which get no official link), the official links, "This project has not saved a copy of the original file", and the per-field provenance. Not found and error states are covered. Revision history (P1) and a relation timeline graphic are not built (cut order, ROADMAP 5.2).
 
 ### 4.5 About `/about`
 Methodology in plain language: what is compared, what "saved copy" means, the six outcomes, why "not found" is not "fake", how AI is used (locating text only) and that code decides; known limits; the AI-tool use disclosure required by the hackathon (`#ai`). Link to the repo.

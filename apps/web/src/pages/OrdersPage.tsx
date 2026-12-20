@@ -1,7 +1,7 @@
 // Saved orders `/orders` (FRONTEND 4.4; API_SPECIFICATION 4.1). Lazy-loaded route. Lists the verdict-eligible orders
 // newest first, with past orders labelled and relations named with their basis, and keeps reported-but-unchecked
 // leads in a separate collapsed list. Saved copies can be out of date: the index freshness is shown with the same
-// rules as the header badge. The order detail page is M6.
+// rules as the header badge. Each card title opens the order detail page (M6).
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../api/client.js';

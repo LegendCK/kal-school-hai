@@ -2,6 +2,7 @@
 // 4.4, 12 display rules). Dates have four distinct labels; a missing end date is "not stated in the order", never
 // "valid until further notice". Exceptions are shown as written and never interpreted.
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import type { OrderPublic } from '../../api/schemas.js';
 import { authorityLabel, classRangeLabel, formatDate, formatInstant, instructionLabel, schoolCategoriesLabel, timingLabel } from '../../lib/format.js';
 
@@ -14,9 +15,10 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function OrderCard({ order, headingLevel = 3 }: { order: OrderPublic; headingLevel?: 3 | 4 }) {
+/** `link` (default true): the title opens the order detail page; the detail page itself turns it off. */
+export function OrderCard({ order, headingLevel = 3, link = true }: { order: OrderPublic; headingLevel?: 2 | 3 | 4; link?: boolean }) {
   const { t } = useTranslation();
-  const H = `h${headingLevel}` as 'h3' | 'h4';
+  const H = `h${headingLevel}` as 'h2' | 'h3' | 'h4';
   const dash = t('result.unknownValue');
   const number =
     order.orderNumberStatus === 'FULL' && order.orderNumber
@@ -29,7 +31,15 @@ export function OrderCard({ order, headingLevel = 3 }: { order: OrderPublic; hea
 
   return (
     <article className="rounded-xl border border-hairline bg-surface p-4" data-order-id={order.orderId}>
-      <H className="font-semibold">{order.titleEn}</H>
+      <H className="font-semibold">
+        {link ? (
+          <Link to={`/orders/${encodeURIComponent(order.orderId)}`} className="text-primary underline">
+            {order.titleEn}
+          </Link>
+        ) : (
+          order.titleEn
+        )}
+      </H>
       {order.synthetic ? <p className="mt-1 inline-block rounded border border-dashed border-[#718096] px-2 text-sm">{t('order.synthetic')}</p> : null}
       <dl className="mt-3 space-y-1 text-sm">
         <Row label={t('order.issuedBy')} value={authorityLabel(order.issuer.authorityId) ?? t('order.unknownIssuer')} />

@@ -84,12 +84,47 @@ export const OrderPublic = z
     orderNumberPartial: z.string().nullable().optional(),
     issueDate: z.string(),
     clauses: z.array(ClauseView),
-    relations: z.array(z.object({ type: z.string(), targetOrderId: z.string(), basis: z.string() }).loose()),
-    sources: z.array(z.object({ sourceId: z.string(), kind: z.string(), pageUrl: z.string(), retrievedAt: z.string().nullable(), lastObservedOnOfficialSiteAt: z.string().nullable().optional() }).loose()),
+    relations: z.array(
+      z
+        .object({
+          type: z.string(),
+          targetOrderId: z.string(),
+          basis: z.string(),
+          evidenceQuote: z.object({ text: z.string() }).loose().nullable().optional(),
+          scope: z.object({ classRange: z.object({ lo: z.number().int(), hi: z.number().int() }).optional(), from: z.string().optional(), to: z.string().optional() }).loose().nullable().optional(),
+        })
+        .loose(),
+    ),
+    sources: z.array(
+      z
+        .object({
+          sourceId: z.string(),
+          kind: z.string(),
+          pageUrl: z.string(),
+          retrievedAt: z.string().nullable(),
+          lastObservedOnOfficialSiteAt: z.string().nullable().optional(),
+          // Provenance (order detail page, M6). Optional: a missing value is shown as "not recorded", never guessed.
+          fileUrl: z.string().nullable().optional(),
+          listingTitle: z.string().nullable().optional(),
+          listingSection: z.string().nullable().optional(),
+          hasSavedCopy: z.boolean().optional(),
+          verification: z.object({ method: z.string() }).loose().nullable().optional(),
+        })
+        .loose(),
+    ),
+    issuingOfficeText: z.string().nullable().optional(),
+    provenance: z.array(z.object({ field: z.string(), basis: z.string(), note: z.string().nullable().optional() }).loose()).optional(),
     verdictEligible: z.boolean().optional(),
   })
   .loose();
 export type OrderPublic = z.infer<typeof OrderPublic>;
+
+/** API 4.4 `GET /orders/{id}/superseding`: saved orders that record a relation to this one. */
+export const Superseding = z.object({
+  orderId: z.string(),
+  successors: z.array(z.object({ orderId: z.string(), relationType: z.string(), basis: z.string(), issueDate: z.string() }).loose()),
+});
+export type Superseding = z.infer<typeof Superseding>;
 
 export const OrdersList = z.object({
   districtCode: z.string(),

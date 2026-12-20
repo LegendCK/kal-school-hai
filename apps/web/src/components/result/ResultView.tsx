@@ -1,7 +1,7 @@
 // The result for a COMPLETE check (FRONTEND 4.3; journeys J-4..J-9). Built only from the engine's
 // `VerificationResult` and the saved orders it names; nothing is inferred beyond them. In order: verdict banner,
 // reasons, selection, comparison (CONFLICT), saved orders, applicable orders, what we read, warnings, and the
-// standing statements. M6 adds the evidence panel, rule trace and saved-copy links.
+// standing statements, then (M6) the sources compared with and the rule trace. Diff cells open their evidence.
 import { useQuery } from '@tanstack/react-query';
 import { CircleCheck, CircleHelp, Eye, MapPin, Replace, Split, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -14,6 +14,7 @@ import type { OrderPublic, Verification } from '../../api/schemas.js';
 import { classLabel, fieldLabel, fieldValueLabel, formatDate, formatInstant, schoolTypeLabel } from '../../lib/format.js';
 import { VERDICT_STYLES, verdictCopyKeys, type VerdictIcon } from '../../lib/verdict.js';
 import { sampleBySha } from '../../samples/samples.js';
+import { EvidenceDetails, EvidenceSources, HowWeDecided } from './Evidence.js';
 import { OrderCard } from './OrderCard.js';
 import { ReadSummary } from './ReadSummary.js';
 
@@ -24,6 +25,14 @@ const SCHOOL_NOTICE = 'W_SCHOOL_NOTICE_NOT_COVERED';
 export const ordersKey = (district: string) => ['orders', district] as const;
 
 type Result = NonNullable<Verification['result']>;
+
+/** The district's saved orders (one shared, cached request), and a map of them by id. */
+function useDistrictOrders(district: string) {
+  const api = ordersApi(useApiClient());
+  const orders = useQuery({ queryKey: ordersKey(district), queryFn: ({ signal }) => api.districtOrders(district, { signal }), staleTime: 60_000, retry: false });
+  const all = new Map<string, OrderPublic>([...(orders.data?.orders ?? []), ...(orders.data?.knownLeads ?? [])].map((o) => [o.orderId, o]));
+  return { orders, all };
+}
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -61,8 +70,9 @@ export function VerdictBanner({ result }: { result: Result }) {
   );
 }
 
-function DiffTable({ result }: { result: Result }) {
+function DiffTable({ result, district }: { result: Result; district: string }) {
   const { t } = useTranslation();
+  const { all } = useDistrictOrders(district);
   const rows = result.diffs.filter((d) => fieldLabel(t, d.field) !== null);
   if (!rows.length) return null;
   return (
@@ -81,8 +91,14 @@ function DiffTable({ result }: { result: Result }) {
               <th scope="row" className="p-2">
                 {fieldLabel(t, d.field)} <span className="block text-xs font-semibold uppercase">{t('result.differs')}</span>
               </th>
-              <td className="p-2">{fieldValueLabel(t, d.field, d.uploadedValue)}</td>
-              <td className="p-2">{fieldValueLabel(t, d.field, d.officialValue)}</td>
+              <td className="p-2">
+                {fieldValueLabel(t, d.field, d.uploadedValue)}
+                <EvidenceDetails evidenceId={d.uploadedEvidenceId} evidence={result.evidence} orders={all} />
+              </td>
+              <td className="p-2">
+                {fieldValueLabel(t, d.field, d.officialValue)}
+                <EvidenceDetails evidenceId={d.officialEvidenceId} evidence={result.evidence} orders={all} />
+              </td>
             </tr>
           ))}
         </tbody>
@@ -95,9 +111,7 @@ function DiffTable({ result }: { result: Result }) {
 /** Saved orders the result names, by role; the cards wait for the district's order list. */
 function SavedOrders({ result, district }: { result: Result; district: string }) {
   const { t } = useTranslation();
-  const api = ordersApi(useApiClient());
-  const orders = useQuery({ queryKey: ordersKey(district), queryFn: ({ signal }) => api.districtOrders(district, { signal }), staleTime: 60_000, retry: false });
-  const all = new Map<string, OrderPublic>([...(orders.data?.orders ?? []), ...(orders.data?.knownLeads ?? [])].map((o) => [o.orderId, o]));
+  const { orders, all } = useDistrictOrders(district);
   const card = (id: string) => {
     const o = all.get(id);
     return o ? <OrderCard key={id} order={o} /> : <p key={id} className="rounded-xl border border-hairline p-4 text-muted">{t('result.orderMissing')}</p>;
@@ -145,6 +159,11 @@ function SavedOrders({ result, district }: { result: Result; district: string })
       </Section>
     </>
   );
+}
+
+function Sources({ result, district }: { result: Result; district: string }) {
+  const { all } = useDistrictOrders(district);
+  return <EvidenceSources evidence={result.evidence} orders={all} />;
 }
 
 export function ResultView({ verification, result }: { verification: Verification; result: Result }) {
@@ -198,7 +217,7 @@ export function ResultView({ verification, result }: { verification: Verificatio
         </dl>
       </Section>
 
-      <DiffTable result={result} />
+      <DiffTable result={result} district={q.districtCode} />
       <SavedOrders result={result} district={q.districtCode} />
 
       <ReadSummary extraction={verification.extraction} confirmed={result.verdict === 'MATCH'} />
@@ -223,6 +242,9 @@ export function ResultView({ verification, result }: { verification: Verificatio
         </ul>
         <p>{snapshot ? `${t('result.snapshot', { when: snapshot })} ` : ''}{t('notice.outOfDate')}</p>
       </Section>
+
+      <Sources result={result} district={q.districtCode} />
+      <HowWeDecided trace={result.trace} />
 
       <div className="flex flex-wrap gap-3">
         <Link to="/check" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-hairline px-4">
