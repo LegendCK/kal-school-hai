@@ -245,6 +245,13 @@ Journey IDs are those of [FRONTEND_SPECIFICATION.md](FRONTEND_SPECIFICATION.md) 
 
 Cross-cutting runs: EN ⇄ HI switch with intact layout at 360 px; error states (oversize, wrong type, rate limit, offline); a keyboard-only completion of J-2 → J-4 with visible focus.
 
+**As built (M5 slice 8):**
+- Command: `npm run e2e` (`playwright.config.ts`, specs in `e2e/`). The pinned Playwright 1.66.1 runs with `channel: 'chrome'`, headless, one worker and no retries. It starts `dev:server:web` (memory adapters, saved corpus, Tesseract.js; AWS variables blanked) and `dev:web` (Vite proxy).
+- Journeys J-1..J-5 and J-7 follow the rows above. J-4, J-5 and J-7 use the "Try a sample" samples through the real pipeline. J-2's PDF case checks the pdf.js render in Chrome, the declared render, the uploaded PDF and PNG bytes, and the stored hash.
+- The error states (oversize, wrong type, rate limit, pause, backend unreachable, expired result) are stubbed at the browser's network layer.
+- Not covered yet: the cross-cutting keyboard-only J-2 → J-4 run, and the EN ⇄ HI / 360 px run (M6).
+- No CI workflow exists yet, so Chrome availability in CI is unverified.
+
 Accessibility: `@axe-core/playwright` on every page and result state; **zero serious or critical violations** gates the build; contrast values are asserted from tokens (FRONTEND §6). Hindi strings are marked "needs native review" until a speaker signs off.
 
 ## 11. Security tests

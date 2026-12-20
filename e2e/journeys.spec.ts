@@ -1,0 +1,208 @@
+// M5 slice 8: journeys J-1..J-5 and J-7 exactly as TESTING_STRATEGY 10 lists them, in Google Chrome against the
+// local stack (dev server + Vite). Results come from the real pipeline (upload, Tesseract.js or the PDF text layer,
+// extraction, engine); the only stubbed responses are the error cases, at the browser's network layer.
+import { createHash } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { choose, countStatusRequests, expectNoForbiddenWording, fixtureLines, makePdf, runSample } from './helpers.js';
+
+test('runs in the installed Google Chrome through channel "chrome" (no downloaded browser build)', async ({ browser, browserName }, testInfo) => {
+  expect(browserName).toBe('chromium');
+  expect(testInfo.project.use.channel).toBe('chrome');
+  const version = browser.version();
+  expect(version).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+  testInfo.annotations.push({ type: 'browser', description: `Google Chrome ${version}` });
+});
+
+test.describe('J-1 First-time visitor', () => {
+  test('landing promise, three-step explainer, persistent independent-project banner, index freshness shown', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Upload the circular. Verify the order. Understand what actually applies.');
+    const steps = page.getByRole('region', { name: 'How it works' }).getByRole('listitem');
+    await expect(steps).toHaveCount(3);
+    await expect(steps.nth(0)).toContainText('Upload');
+    await expect(steps.nth(1)).toContainText('We compare with saved official orders');
+    await expect(steps.nth(2)).toContainText('See what applies and why');
+    const banner = page.getByRole('note', { name: 'Independent project. Not run by or affiliated with any government.' });
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText('Saved copies can be out of date.');
+    // Index freshness from the real backend (the corpus was loaded when the dev server started).
+    await expect(page.locator('header')).toContainText(/Saved orders last updated .+ IST/);
+    await expect(page.getByText("This result does not determine the school's operating status.")).toBeVisible();
+    await page.getByRole('main').getByRole('link', { name: 'Check a circular' }).click();
+    await expect(page).toHaveURL(/\/check$/);
+    await expect(page.getByRole('note', { name: 'Independent project. Not run by or affiliated with any government.' })).toBeVisible();
+    await expectNoForbiddenWording(page);
+  });
+});
+
+test.describe('J-2 Upload a circular', () => {
+  test('camera and gallery choices, the "for matching only" notice and no personal fields', async ({ page }) => {
+    await page.goto('/check');
+    await expect(page.getByRole('button', { name: 'Take a photo' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Choose a file' })).toBeVisible();
+    await expect(page.getByTestId('camera-input')).toHaveAttribute('capture', 'environment');
+    await expect(page.getByTestId('file-input')).toHaveAttribute('accept', 'image/jpeg,image/png,application/pdf');
+    await expect(page.getByText('For matching only. We do not ask for a name or a school.')).toBeVisible();
+    // The only text-like field is the native date input (Chrome exposes it as a textbox): no name, phone or school name.
+    await expect(page.getByRole('textbox')).toHaveCount(1);
+    await expect(page.getByRole('textbox')).toHaveAttribute('type', 'date');
+    await expect(page.locator('input[type="text"], input[type="tel"], input[type="email"], input:not([type]), textarea')).toHaveCount(0);
+  });
+
+  test('client checks: a wrong type and an oversize file are refused before anything is sent', async ({ page }) => {
+    const api: string[] = [];
+    page.on('request', (r) => r.url().includes('/v1/uploads') && api.push(r.url()));
+    await page.goto('/check');
+    await page.getByTestId('file-input').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not an image') });
+    await expect(page.getByRole('alert')).toHaveText('This file type is not supported. Please choose a JPEG, PNG or PDF.');
+    await page.getByTestId('file-input').setInputFiles({ name: 'big.png', mimeType: 'image/png', buffer: Buffer.alloc(8 * 1024 * 1024 + 1, 1) });
+    await expect(page.getByRole('alert')).toHaveText('The file is larger than 8 MB. Please choose a smaller file.');
+    expect(api).toHaveLength(0);
+  });
+
+  test('a multi-page PDF is blocked with the page message', async ({ page }) => {
+    await page.goto('/check');
+    await page.getByTestId('file-input').setInputFiles({ name: 'two-pages.pdf', mimeType: 'application/pdf', buffer: makePdf([['Page one'], ['Page two']]) });
+    await expect(page.getByRole('alert')).toHaveText('This PDF has 2 pages. Please upload only the page with the order.');
+  });
+
+  test('a one-page PDF is rasterised to PNG in the browser, uploaded with the original, and checked end to end', async ({ page }) => {
+    const pdf = makePdf([fixtureLines('fixture-a.en.txt')]);
+    await page.goto('/check');
+    await page.getByTestId('file-input').setInputFiles({ name: 'circular.pdf', mimeType: 'application/pdf', buffer: pdf });
+    // pdf.js rendered page 1 to a PNG: the preview shows it.
+    const preview = page.getByRole('img', { name: 'Your uploaded circular, page 1' });
+    await expect(preview).toBeVisible({ timeout: 30_000 });
+    expect(await preview.evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth)).toBeGreaterThan(500);
+
+    await choose(page, 'Class 5');
+    await choose(page, /^Government \/ Council/);
+    await page.getByRole('button', { name: 'Tomorrow' }).click();
+
+    const ticket = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/v1/uploads'));
+    const puts: Buffer[] = [];
+    await page.route('**/local-uploads/**', async (route) => {
+      if (route.request().method() === 'PUT') puts.push(route.request().postDataBuffer() ?? Buffer.alloc(0));
+      await route.continue();
+    });
+    await page.getByRole('button', { name: 'Check this circular' }).click();
+    const body = (await ticket).postDataJSON();
+    expect(body.original).toMatchObject({ contentType: 'application/pdf', sizeBytes: pdf.byteLength, pageCount: 1 });
+    expect(body.renders).toHaveLength(1);
+    expect(body.renders[0]).toEqual({ page: 1, sizeBytes: expect.any(Number), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(body.renders[0].sizeBytes).toBeGreaterThan(1000);
+
+    await expect(page).toHaveURL(/\/check\/ver_[A-Za-z0-9_-]{22}$/);
+    await expect(page.getByTestId('result-view')).toBeVisible({ timeout: 90_000 });
+    // The original PDF and a real PNG went to the upload targets.
+    expect(puts.some((b) => b.subarray(0, 5).toString('latin1') === '%PDF-')).toBe(true);
+    expect(puts.some((b) => b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])))).toBe(true);
+    // The PDF's own text layer carries the reconstructed Fixture A text: MATCH for class 5 tomorrow.
+    await expect(page.getByTestId('verdict-banner')).toHaveAttribute('data-verdict', 'MATCH');
+    await expect(page.getByTestId('sample-ribbon')).toHaveCount(0);
+    // The backend stored exactly this PDF as the original (same SHA-256 as the declared and the local file).
+    const id = page.url().split('/').pop()!;
+    const resource = await (await page.request.get(`/v1/verifications/${id}`)).json();
+    const sha = createHash('sha256').update(pdf).digest('hex');
+    expect(body.original.sha256).toBe(sha);
+    expect(resource.document).toMatchObject({ sha256: sha, mimeType: 'application/pdf', pages: 1 });
+  });
+});
+
+test.describe('J-3 Waiting', () => {
+  test('four-step timeline, offline retry, polling stops on the terminal state, delete my upload (DELETE then 404)', async ({ page }) => {
+    // Status reads fail at first (offline): the page keeps the timeline and says it will keep trying.
+    let offline = true;
+    await page.route('**/v1/verifications/*/status', (route) => (offline ? route.abort('internetdisconnected') : route.continue()));
+    await page.goto('/check');
+    await page.getByRole('button', { name: 'Run this sample: Sample 1: a cold-wave timing order' }).click();
+    await expect(page).toHaveURL(/\/check\/ver_[A-Za-z0-9_-]{22}$/);
+    const id = page.url().split('/').pop()!;
+
+    const steps = page.getByRole('list', { name: 'Steps' }).getByRole('listitem');
+    await expect(steps).toHaveCount(4);
+    await expect(steps).toHaveText([/^Uploading/, /^Reading the document/, /^Understanding the details/, /^Comparing with saved orders/]);
+    await expect(page.locator('p[aria-live="polite"]')).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('We could not reach the service.');
+    await expect(page.getByRole('alert')).toContainText('We will keep trying to get the status of your check.');
+
+    // Back online: the same check finishes; nothing was created again.
+    const creates: string[] = [];
+    page.on('request', (r) => r.method() === 'POST' && creates.push(r.url()));
+    offline = false;
+    await expect(page.getByTestId('result-view')).toBeVisible({ timeout: 90_000 });
+    expect(creates).toHaveLength(0);
+    expect(page.url()).toContain(id);
+
+    // Polling has stopped: no status request over two slow intervals (2 x 3 s).
+    const seen = countStatusRequests(page);
+    await page.waitForTimeout(6_500);
+    expect(seen.n).toBe(0);
+
+    await page.getByRole('button', { name: 'Delete my upload now' }).click();
+    await page.getByRole('button', { name: 'Yes, delete' }).click();
+    await expect(page.getByText('Your upload and this check were deleted.')).toBeVisible();
+    const after = await page.request.get(`/v1/verifications/${id}/status`);
+    expect(after.status()).toBe(404);
+  });
+});
+
+test.describe('J-4 MATCH', () => {
+  test('sample of Fixture A: MATCH, "classes begin after 09:30", open-ended and assumed-start warnings, official link, no closure wording', async ({ page }) => {
+    await runSample(page, 'Sample 1: a cold-wave timing order');
+    await expect(page.getByTestId('sample-ribbon')).toBeVisible();
+    const banner = page.getByTestId('verdict-banner');
+    await expect(banner).toHaveAttribute('data-verdict', 'MATCH');
+    await expect(banner).toContainText('Matches an official order we have saved');
+    const matched = page.getByRole('region', { name: 'The official order we compared with' });
+    await expect(matched).toContainText('classes begin after 09:30');
+    await expect(matched).not.toContainText(/\bat 09:30/);
+    const warnings = page.getByRole('region', { name: 'Things to keep in mind' });
+    await expect(warnings).toContainText('The order does not state an end date. It stays in force until a newer order says otherwise.');
+    await expect(warnings).toContainText('The order does not state when it takes effect; we used its issue date.');
+    const link = matched.getByRole('link', { name: 'Official page (opens in a new tab)' }).first();
+    await expect(link).toHaveAttribute('href', /^https:\/\//);
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(page.getByText("This result does not determine the school's operating status.")).toBeVisible();
+    await expectNoForbiddenWording(page);
+  });
+});
+
+test.describe('J-5 CONFLICT', () => {
+  test('sample with AFTER 10:00: CONFLICT, the differing row highlighted, both values shown', async ({ page }) => {
+    await runSample(page, 'Sample 2: the same order with a different time');
+    await expect(page.getByTestId('sample-ribbon')).toBeVisible();
+    const banner = page.getByTestId('verdict-banner');
+    await expect(banner).toHaveAttribute('data-verdict', 'CONFLICT');
+    await expect(banner).toContainText('Differs on: Start time.');
+    const row = page.getByRole('region', { name: 'Your circular compared with the official order' }).locator('tr[data-differs="true"]');
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('Differs');
+    await expect(row.getByRole('cell').nth(0)).toHaveText('classes begin after 10:00');
+    await expect(row.getByRole('cell').nth(1)).toHaveText('classes begin after 09:30');
+    await expectNoForbiddenWording(page);
+  });
+});
+
+test.describe('J-7 UNVERIFIED', () => {
+  test('altered-date sample: UNVERIFIED with the look-alike hint; absence proves nothing', async ({ page }) => {
+    await runSample(page, 'Sample 3: the same order with a different date');
+    const banner = page.getByTestId('verdict-banner');
+    await expect(banner).toHaveAttribute('data-verdict', 'UNVERIFIED');
+    await expect(banner).toContainText('This does not mean the circular is false.');
+    await expect(page.getByRole('region', { name: 'Why' })).toContainText('Your circular looks similar to a saved order');
+    await expect(page.getByRole('region', { name: 'A saved order that looks similar' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'What our saved orders say for your date' })).toContainText("This result does not determine the school's operating status.");
+    await expectNoForbiddenWording(page);
+  });
+
+  test('Fixture B checked for 2023-01-11: "no saved order is in force for that date"', async ({ page }) => {
+    await runSample(page, 'Sample 4: an older order, checked for a later date');
+    await expect(page.getByTestId('verdict-banner')).toHaveAttribute('data-verdict', 'UNVERIFIED');
+    await expect(page.getByRole('region', { name: 'Why' })).toContainText('No saved order is in force for the date you chose.');
+    await expect(page.getByRole('region', { name: 'Your selection' })).toContainText('11 Jan 2023');
+    await expect(page.getByTestId('verdict-banner')).toContainText('This does not mean the circular is false.');
+    await expectNoForbiddenWording(page);
+  });
+});

@@ -177,6 +177,48 @@ Scope (ROADMAP §3 M5 row, §3.1 step 5): Vite app, routes, upload page with in-
   - `tests/m5/samples.test.ts` (6: files, hashes, copy, queries);
   - `tests/m5/samples-ocr.test.ts` (4, real Tesseract).
 - **Run (Node v26.15.1):** typecheck 0 errors; `npx vitest run` 49 files, 887 passed, 20 todo, 0 failed; `check:web-bundle` passed.
+
+### Slice 8: end-to-end tests and M5 acceptance (20 Dec 2026)
+
+- **Setup:** `playwright.config.ts` and `e2e/` (`npm run e2e`).
+  - The pinned `@playwright/test` 1.66.1 with `channel: 'chrome'`: the installed Google Chrome 159.0.8154.108. No Playwright browser was downloaded (no `ms-playwright` folder exists).
+  - Playwright starts the local dev server (memory adapters, saved corpus, Tesseract.js, AWS variables blanked) and the Vite dev server. One worker, no retries.
+  - `e2e/.results/` is git-ignored. The root `tsconfig.json` now typechecks `e2e/` and the config.
+- **Journeys (TESTING 10), 16 tests:**
+  - browser check (records the Chrome version);
+  - J-1: promise, three steps, persistent independent-project banner on every page, index freshness from the backend, operating-status line;
+  - J-2: camera and gallery, "for matching only", the only text-like field is the date (Chrome exposes it as a textbox); wrong type and over-8 MB refused before any request; two-page PDF blocked with the page message; a one-page PDF rendered by pdf.js in Chrome (preview over 500 px wide), the ticket declaring a page-1 render, the original PDF and a real PNG uploaded, the backend storing the same PDF SHA-256, then `MATCH` from the PDF text layer;
+  - J-3: four-step timeline while status reads fail; network alert with "keep trying"; recovery without a second create; no status request for 6.5 s after the result; delete with confirmation, then status 404;
+  - J-4: sample 1 gives `MATCH`, "classes begin after 09:30" (never "at"), both warnings, official link (new tab, `noopener noreferrer`), sample ribbon, no forbidden wording;
+  - J-5: sample 2 gives `CONFLICT`, "Differs on: Start time", one highlighted row with "classes begin after 10:00" against "classes begin after 09:30";
+  - J-7: sample 3 gives `UNVERIFIED` with the look-alike section; sample 4 (Fixture B, 2023-01-11) gives "No saved order is in force for the date you chose."; both say it does not mean the circular is false;
+  - errors (stubbed at the browser network layer): rate limit with "about 2 minutes", pause, backend unreachable (network message, and the badge says freshness is unknown), expired result (no status request after it is shown), and saved orders loaded and then unavailable with retry.
+- **Findings while writing the tests (tests corrected, no product change):**
+  - Chrome exposes `<input type="date">` as a textbox.
+  - The Vite dev build runs React StrictMode, which mounts the result page twice and aborts the first status request; polling is not doubled.
+  - The radios are visually hidden behind their labels, so the tests click the label, as a person does.
+  - XHR `Blob` bodies are captured through `page.route`.
+- **Bounded waits:** two observation windows check that no request follows a terminal state (6.5 s after a result, which is two 3 s intervals; 4 s after a 404). Every other step waits on a visible condition.
+- **Runs:** `npm run e2e` passed 15/15 twice in a row (about 47 s each), then 16/16 with the browser check.
+
+### M5 acceptance (20 Dec 2026, local)
+
+| Exit criterion (ROADMAP M5, TESTING 12) | Evidence | Status |
+|---|---|---|
+| e2e J-1..J-5 and J-7 against the local dev server | `npm run e2e`: 16 passed, 0 failed, in Google Chrome via `channel: 'chrome'` | Met locally |
+| Component tests for every verdict, including `REVIEW_REQUIRED` with no value presented as confirmed and no correction UI | `ResultView.test.tsx` (all six verdicts; `REVIEW_REQUIRED` "none of these values is confirmed", unread fields marked); no correction UI in `apps/web/src` | Met |
+| Vite app, routes, upload with PDF rasterisation, status polling, result page for all verdicts, orders list, English copy | Slices 1-7; the PDF render verified in Chrome | Met |
+| Typecheck, production build, initial JS within 150 kB gzip, deferred code out of the initial bundle | tsc 0 errors; build passes; `check:web-bundle` 146.67 kB gzip, with no react-hook-form, pdf.js or verification schemas in the initial chunk | Met |
+| AWS-01 at the first owner-run deployment | Not run: no deployment (local-only) | Open (owner-run, by design) |
+
+- **Totals:** `npx vitest run` 49 files, 887 passed, 20 todo (admin 16-20, unchanged), 0 failed; corpus 0 errors.
+- **Not included:** no AWS operation or paid service. No M6 feature: no evidence panel, order detail, Hindi, correction UI or language toggle.
+- **Still open:**
+  - The keyboard-only J-2 → J-4 run (TESTING 10, cross-cutting) is not automated yet. It is not in the M5 exit row.
+  - Chrome in CI is unverified: there is no CI workflow.
+  - The J-3 retry decision is pending: a failed check retries as a new check.
+  - The English Roman-numeral OCR finding (slice 7).
+  - AWS-01 waits for deployment.
 ---
 
 ## M4: local backend (branch `m4-backend`, from M3 closeout `8b34843`; accepted and merged into `main`)

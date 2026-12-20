@@ -3,6 +3,8 @@ node_modules/
 dist/
 .aws-sam/
 coverage/
+e2e/.results/
+playwright-report/
 .vitest/
 *.tsbuildinfo
 

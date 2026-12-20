@@ -18,7 +18,8 @@
     "lint": "eslint .",
     "corpus:validate": "tsx scripts/corpus-validate.ts",
     "dev:server": "tsx scripts/dev-server.ts",
-    "dev:server:web": "tsx scripts/dev-server.ts --upload-origin http://127.0.0.1:5173"
+    "dev:server:web": "tsx scripts/dev-server.ts --upload-origin http://127.0.0.1:5173",
+    "e2e": "playwright test"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
