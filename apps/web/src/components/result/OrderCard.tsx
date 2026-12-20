@@ -50,13 +50,16 @@ export function OrderCard({ order, headingLevel = 3, link = true }: { order: Ord
         const timing = timingLabel(t, c.schoolStart, c.schoolEnd);
         const categories = schoolCategoriesLabel(t, c.schoolCategories);
         return (
-          <dl key={c.clauseId} className="mt-3 space-y-1 border-t border-hairline pt-3 text-sm">
+          <div key={c.clauseId} className="mt-3 border-t border-hairline pt-3 text-sm">
+            <dl className="space-y-1">
             <Row label={t('order.instruction')} value={instructionLabel(t, c.instructionType) ?? dash} />
             <Row label={t('order.classes')} value={classRangeLabel(t, c.classRange) ?? dash} />
             <Row label={t('order.schoolTypes')} value={[categories ?? dash, c.schoolScopeWording ? `(“${c.schoolScopeWording}”)` : null].filter(Boolean).join(' ')} />
             {timing ? <Row label={t('order.timing')} value={timing} /> : null}
             <Row label={t('order.takesEffect')} value={c.effectiveFromStatus === 'STATED' ? (formatDate(c.effectiveFrom) ?? dash) : t('order.takesEffectAssumed')} />
             <Row label={t('order.ends')} value={c.effectiveToStatus === 'STATED' ? (formatDate(c.effectiveTo) ?? dash) : t('order.endsNotStated')} />
+            </dl>
+            {/* Exceptions sit after the list (a <dl> may hold only its rows). */}
             {(c.exceptions ?? []).map((x, i) =>
               x.text ? (
                 <p key={i} className="mt-2 rounded border border-hairline px-2 py-1">
@@ -64,7 +67,7 @@ export function OrderCard({ order, headingLevel = 3, link = true }: { order: Ord
                 </p>
               ) : null,
             )}
-          </dl>
+          </div>
         );
       })}
       <ul className="mt-3 space-y-2 border-t border-hairline pt-3 text-sm">

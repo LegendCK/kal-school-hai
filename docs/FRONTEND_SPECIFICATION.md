@@ -257,6 +257,7 @@ Minimum text size 14 px; the user can zoom to 200% without horizontal scrolling.
 * Images of the uploaded document have alt text "Your uploaded circular, page N"; highlights are described in the evidence popover text.
 * Reduced motion respected; no auto-playing media.
 * Testing: `@axe-core/playwright` on every route and every verdict variant (zero serious/critical violations is a merge gate), plus a manual screen-reader pass (TalkBack or NVDA) on the result page before submission.
+* **As built (M6 slice 6):** `e2e/a11y.spec.ts` (`@axe-core/playwright` 4.14.1, dev dependency only; tags WCAG 2.0/2.1 A and AA, 2.2 AA) scans every route in English and Hindi at 360 × 640 and 1280 px, and a result page for each of MATCH, CONFLICT, UNVERIFIED, SUPERSEDED, NOT_APPLICABLE and REVIEW_REQUIRED (plus the assisted result) at 360 px with every disclosure open. Zero serious or critical violations, and no horizontal scrolling (`scrollWidth ≤ innerWidth`) on any of them. It found and fixed two issues: the logo link's `aria-label` did not contain its visible text (2.5.3), and exception notes sat inside a `<dl>`. The manual screen-reader pass (TalkBack or NVDA) is **not done**: it needs a person.
 
 ## 10. UX safeguards (checked by tests)
 

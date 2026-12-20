@@ -43,7 +43,7 @@ describe('application shell', () => {
   it('header shows the bilingual text mark and the two nav links (FRONTEND 2)', () => {
     renderAt('/');
     const header = screen.getByRole('banner');
-    const home = within(header).getByRole('link', { name: en.shell.homeLink });
+    const home = within(header).getByRole('link', { name: /Kal School Hai\?, home page$/ });
     expect(home.getAttribute('href')).toBe('/');
     expect(home.textContent).toContain(en.app.nameHi);
     expect(home.querySelector('[lang="hi"]')?.textContent).toBe(en.app.nameHi);
@@ -124,7 +124,7 @@ describe('routes (FRONTEND 2)', () => {
     await screen.findByRole('heading', { level: 1, name: en.page.orders });
     await user.click(within(screen.getByRole('navigation', { name: en.shell.primaryNav })).getByRole('link', { name: en.shell.howItWorks }));
     await screen.findByRole('heading', { level: 1, name: en.page.about });
-    await user.click(screen.getByRole('link', { name: en.shell.homeLink }));
+    await user.click(screen.getByRole('link', { name: /Kal School Hai\?, home page$/ }));
     await screen.findByRole('heading', { level: 1, name: en.app.promise });
   });
 

@@ -21,10 +21,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       </a>
       <header className="border-b border-hairline bg-surface">
         <div className="mx-auto flex max-w-[960px] flex-wrap items-center justify-between gap-2 px-4 py-3 md:px-6">
-          <Link to="/" aria-label={t('shell.homeLink')} className="inline-flex min-h-11 items-center gap-2 text-lg font-bold text-ink no-underline">
+          {/* The visible names are the link's name (WCAG 2.5.3, label in name); "home page" is added for screen readers. */}
+          <Link to="/" className="inline-flex min-h-11 items-center gap-2 text-lg font-bold text-ink no-underline">
             <span lang="hi">{t('app.nameHi')}</span>
             <span aria-hidden="true" className="text-hairline">/</span>
-            <span>{t('app.name')}</span>
+            <span lang="en">{t('app.name')}</span>
+            <span className="sr-only">{`, ${t('shell.homeLink')}`}</span>
           </Link>
           <div className="flex flex-wrap items-center gap-2">
             <nav aria-label={t('shell.primaryNav')}>
