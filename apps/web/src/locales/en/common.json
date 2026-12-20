@@ -179,7 +179,8 @@
     "never4Body": "We never ask for your name, phone number or your school's name.",
     "exampleTitle": "What a result looks like",
     "exampleLabel": "Example, not a real order",
-    "exampleNote": "This card only shows the layout of a result. It is not about any real circular."
+    "exampleNote": "This card only shows the layout of a result. It is not about any real circular.",
+    "trySample": "Or try a sample first"
   },
   "check": {
     "intro": "Upload a photo or a one-page PDF of the circular, then tell us about your child's class.",

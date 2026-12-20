@@ -2,6 +2,7 @@
 // returns null for a value it cannot show, so a malformed field is shown as "could not be shown", never guessed.
 import { AUTHORITIES, DISTRICTS } from '@ksh/shared';
 import type { TFunction } from 'i18next';
+import type { OrderPublic } from '../api/schemas.js';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -121,3 +122,15 @@ const FIELDS = ['issueDate', 'orderNumber', 'issuerAuthority', 'districtMentione
 export function fieldLabel(t: TFunction, field: unknown): string | null {
   return typeof field === 'string' && FIELDS.includes(field) ? t(`result.field.${field}`) : null;
 }
+
+/** Today's calendar date in India time. */
+export const istToday = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+
+/** The last stated end date when every clause states one and all of them are before today; otherwise null. */
+export function endedOn(order: OrderPublic, today: string): string | null {
+  const ends = order.clauses.map((c) => (c.effectiveToStatus === 'STATED' ? c.effectiveTo : null));
+  if (!ends.length || ends.some((e) => !e)) return null;
+  const last = (ends as string[]).sort().at(-1)!;
+  return last < today ? last : null;
+}
+

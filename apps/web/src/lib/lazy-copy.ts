@@ -3,8 +3,8 @@
 import { useTranslation } from 'react-i18next';
 import resultCopy from '../locales/en/result.json';
 
-/** Call first in a page component that uses the result, order, progress or privacy copy. */
-export function useResultCopy() {
+/** Call first in a page component that uses the result, order, progress, privacy, sample or orders copy. */
+export function usePageCopy() {
   const { i18n } = useTranslation();
   if (!i18n.hasResourceBundle('en', 'common') || i18n.getResource('en', 'common', 'result.whyTitle') === undefined) {
     i18n.addResourceBundle('en', 'common', resultCopy, true, false);

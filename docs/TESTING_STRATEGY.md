@@ -48,7 +48,7 @@ Compatibility of `jsdom` 31.3.0 and `msw` 3.0.12 with Vitest 5.1.2 was **not** c
 | Environment | Adapters | OCR | Notes |
 |---|---|---|---|
 | `unit` | In-memory repositories and file store, fixed `Clock` | `fixture` | Default for `npm test` |
-| `local-e2e` | Same, behind `scripts/dev-server.ts` serving `/v1/*` | `fixture` for samples, `tesseract` for real images | Playwright's `webServer` |
+| `local-e2e` | Same, behind `scripts/dev-server.ts` serving `/v1/*` | `tesseract` for samples and real images (M5 slice 7: the synthetic sample images read reliably, pinned by `tests/m5/samples-ocr.test.ts`; no `fixture` provider is wired into the dev server) | Playwright's `webServer` |
 | `dev` (AWS) | DynamoDB, S3, Lambda | `tesseract` | Needs credentials; stack `KshStack-dev` |
 
 CI (GitHub Actions) has **no AWS credentials**. `sam validate --lint`, `cfn-lint` and `sam build` work without them.

@@ -16,7 +16,7 @@ import { verificationApi } from '../api/verifications.js';
 import { PrivacyActions } from '../components/PrivacyActions.js';
 import { ProcessingTimeline } from '../components/ProcessingTimeline.js';
 import { ResultView } from '../components/result/ResultView.js';
-import { useResultCopy } from '../lib/lazy-copy.js';
+import { usePageCopy } from '../lib/lazy-copy.js';
 import { POLL_TIMING, isGone, isPermanent, isTerminal, keepNewer, nextPollDelay, resultKey, statusKey, type PollTiming } from '../lib/polling.js';
 
 export interface ResultPageServices {
@@ -29,7 +29,7 @@ const linkButton = 'inline-flex min-h-12 items-center justify-center rounded-lg 
 const quietButton = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-hairline px-4';
 
 export function ResultPage({ services = {} }: { services?: ResultPageServices }) {
-  useResultCopy();
+  usePageCopy();
   const { t } = useTranslation();
   const id = useParams().verificationId ?? '';
   const client = useApiClient();

@@ -1,6 +1,7 @@
 // Verification response shapes (docs/openapi/openapi.yaml components), loaded only with the pages that use them. Built from the shared zod primitives so
 // enum and pattern changes flow through; objects are not strict, so additive server fields never break the client.
 import { z } from 'zod';
+import { IndexStatus } from './schemas-core.js';
 import { Failure, ProcessingStatus, Query, UploadId, VerificationId, VerificationResult } from '@ksh/shared';
 
 export const UploadTicket = z.object({
@@ -92,6 +93,7 @@ export type OrderPublic = z.infer<typeof OrderPublic>;
 
 export const OrdersList = z.object({
   districtCode: z.string(),
+  indexStatus: IndexStatus.optional(),
   orders: z.array(OrderPublic),
   knownLeads: z.array(OrderPublic),
 });

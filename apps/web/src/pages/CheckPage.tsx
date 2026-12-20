@@ -17,7 +17,10 @@ import { DatePickerField } from '../components/DatePickerField.js';
 import { DocumentPreview } from '../components/DocumentPreview.js';
 import { FileDropzone } from '../components/FileDropzone.js';
 import { SchoolTypeRadio } from '../components/SchoolTypeRadio.js';
+import { SamplePanel } from '../components/SamplePanel.js';
 import { SubmitBar } from '../components/SubmitBar.js';
+import { usePageCopy } from '../lib/lazy-copy.js';
+import type { Sample } from '../samples/samples.js';
 
 /** Injectable for tests: the PDF step (pdf.js needs a real canvas), the upload transport and the clock. */
 export interface CheckPageServices {
@@ -52,6 +55,7 @@ function toSubmitError(e: unknown): SubmitError {
 }
 
 export function CheckPage({ services = {} }: { services?: CheckPageServices }) {
+  usePageCopy();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const client = useApiClient();
@@ -64,6 +68,7 @@ export function CheckPage({ services = {} }: { services?: CheckPageServices }) {
   const [stage, setStage] = useState<{ key: string; percent: number | null } | null>(null);
   const [submitError, setSubmitError] = useState<SubmitError | null>(null);
   const pending = useRef<PendingUpload | null>(null);
+  const [sampleRun, setSampleRun] = useState<{ id: string; errorKey: string | null } | null>(null);
   const selection = useRef(0);
 
   const form = useForm<CheckFormValues, unknown, { classLevel: number; schoolCategory: 'GOVERNMENT' | 'AIDED' | 'PRIVATE_RECOGNISED' | 'NOT_SURE'; targetDate: string }>({
@@ -110,6 +115,30 @@ export function CheckPage({ services = {} }: { services?: CheckPageServices }) {
     }
   });
 
+  // A sample is the labelled file at its fixed URL, checked for its fixed selection, through the same upload and
+  // create calls as any check. Its bytes must be exactly the sample's (SHA-256), or nothing is uploaded.
+  async function runSample(sample: Sample) {
+    setSubmitError(null);
+    setSampleRun({ id: sample.id, errorKey: null });
+    try {
+      let doc: PreparedDocument;
+      try {
+        const res = await client.fetch(sample.file);
+        if (!res.ok) throw new Error(`sample ${res.status}`);
+        doc = await prepareDocument(await res.blob(), services.preparePdf);
+        if (doc.original.sha256 !== sample.sha256) throw new Error('sample bytes differ');
+      } catch {
+        setSampleRun({ id: sample.id, errorKey: 'sample.loadFailed' });
+        return;
+      }
+      const accepted = await submitCheck(doc, sample.query, { api, transport: services.transport ?? xhrTransport, onStage: (s, percent) => setStage({ key: STAGE_KEYS[s], percent }) }, null, () => undefined);
+      navigate(`/check/${accepted.verificationId}`);
+    } catch (e) {
+      setStage(null);
+      setSampleRun({ id: sample.id, errorKey: toSubmitError(e).messageKey });
+    }
+  }
+
   // The file is checked with the form, so every missing piece is reported at once.
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     if (file.kind === 'none') setFileRequired(true);
@@ -125,6 +154,9 @@ export function CheckPage({ services = {} }: { services?: CheckPageServices }) {
         {t('page.check')}
       </h1>
       <p className="mt-2 text-muted">{t('check.intro')}</p>
+      <div className="mt-4">
+        <SamplePanel onRun={(s) => void runSample(s)} busyId={busy ? (sampleRun?.id ?? null) : null} disabled={busy || file.kind === 'preparing'} errorKey={sampleRun?.errorKey ?? null} />
+      </div>
 
       <form noValidate onSubmit={onSubmit} className="mt-6 space-y-6" aria-describedby={submitError ? 'submit-error' : undefined}>
         <section aria-labelledby="doc-title" className="rounded-xl border border-hairline bg-surface p-4">

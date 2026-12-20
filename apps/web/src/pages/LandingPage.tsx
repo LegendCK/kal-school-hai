@@ -25,6 +25,11 @@ export function LandingPage() {
         >
           {t('shell.checkCircular')}
         </Link>
+        <p>
+          <Link to="/check#try-sample" className="inline-flex min-h-11 items-center text-primary underline">
+            {t('landing.trySample')}
+          </Link>
+        </p>
       </section>
 
       <section aria-labelledby="how-title">

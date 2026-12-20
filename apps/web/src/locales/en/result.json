@@ -133,5 +133,52 @@
       "AT_OR_BEFORE": "school ends at or before {{time}}"
     },
     "between": "{{start}} to {{end}}"
+  },
+  "sample": {
+    "title": "Try a sample",
+    "intro": "Not ready to upload? Run a sample notice through the same check. Samples are our own re-typed versions of saved orders, marked “SAMPLE”. They are not real circulars and say nothing about your school.",
+    "selection": "Checked for: {{class}}, {{schoolType}}, {{date}}",
+    "run": "Run this sample",
+    "loadFailed": "The sample could not be loaded. Please try again.",
+    "ribbon": "Sample: this check used a sample notice, not a real circular. It shows how the tool works and says nothing about any school.",
+    "items": {
+      "sample-match": {
+        "title": "Sample 1: a cold-wave timing order",
+        "body": "A re-typed copy of a saved order, as written."
+      },
+      "sample-conflict": {
+        "title": "Sample 2: the same order with a different time",
+        "body": "One detail changed: the time classes begin."
+      },
+      "sample-altered-date": {
+        "title": "Sample 3: the same order with a different date",
+        "body": "One detail changed: the date of the order."
+      },
+      "sample-past-order": {
+        "title": "Sample 4: an older order, checked for a later date",
+        "body": "An order from January 2023, checked for a day after it ended."
+      }
+    }
+  },
+  "orders": {
+    "intro": "Copies of official orders we have saved for Lucknow. A check compares your circular with these.",
+    "loading": "Loading saved orders…",
+    "empty": "No saved orders for this district yet.",
+    "error": "The saved orders could not be loaded.",
+    "past": "Past order (ended {{date}})",
+    "relation": {
+      "SUPERSEDES": "Replaces",
+      "AMENDS": "Changes",
+      "EXTENDS": "Extends",
+      "REVOKES": "Cancels"
+    },
+    "relationLine": "{{type}}: {{target}}",
+    "basis": {
+      "STATED_IN_ORDER": "stated in the order",
+      "CURATOR_INFERENCE": "our reading of how these orders relate"
+    },
+    "leadsTitle": "Reported in the news or listed on the district site, not yet checked by us",
+    "leadChip": "Not used for verification",
+    "noLeads": "None at the moment."
   }
 }

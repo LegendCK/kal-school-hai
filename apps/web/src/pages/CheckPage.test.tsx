@@ -12,6 +12,11 @@ import type { PdfPreparer } from '../check/prepare.js';
 import type { UploadTransport } from '../check/upload.js';
 import { createI18n } from '../i18n.js';
 import en from '../locales/en/common.json';
+import pageCopy from '../locales/en/result.json';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { SAMPLES } from '../samples/samples.js';
+import { ROOT } from '../../../../tests/helpers.js';
 import { CheckPage, type CheckPageServices } from './CheckPage.js';
 import { FORBIDDEN } from '../../../../tests/lint/forbidden.js';
 import { NOW, PNG, setup } from '../../../../tests/m4/helpers.js';
@@ -366,5 +371,79 @@ describe('check page submission against the local backend', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: en.check.submit }));
     for (const re of [...FORBIDDEN, /\blive\b/i]) expect(container.textContent).not.toMatch(re);
+  });
+});
+
+describe('try a sample (FRONTEND 4.2, 12 "Samples")', () => {
+  const sampleCopy = pageCopy.sample;
+  /** The local backend plus the web app's static files (apps/web/public) for `/samples/...`. */
+  function withSamples(b: ReturnType<typeof backend>, override?: (path: string) => Response | null) {
+    const fetch: FetchLike = async (input, init) => {
+      const path = new URL(input, 'http://127.0.0.1').pathname;
+      if (path.startsWith('/samples/')) {
+        const o = override?.(path);
+        if (o) return o;
+        return new Response(new Uint8Array(readFileSync(join(ROOT, 'apps/web/public', path))), { status: 200, headers: { 'content-type': 'image/png' } });
+      }
+      return b.fetch(input, init);
+    };
+    return fetch;
+  }
+
+  it('lists the labelled samples with the fixed selection each is checked for, and never the expected outcome', () => {
+    renderCheck(offline);
+    const panel = screen.getByRole('region', { name: sampleCopy.title });
+    expect(panel.textContent).toContain(sampleCopy.intro);
+    for (const s of SAMPLES) {
+      const item = panel.querySelector(`[data-sample="${s.id}"]`)!;
+      expect(item.textContent).toContain(sampleCopy.items[s.id as keyof typeof sampleCopy.items].title);
+      expect(item.textContent).toMatch(/Checked for: (Class \d+|Pre-primary \/ Nursery), .+, \d{1,2} \w{3} \d{4}/);
+    }
+    for (const v of ['Matches', 'Differs', 'Not found', 'newer official order']) expect(panel.textContent).not.toContain(v);
+    expect(screen.getAllByRole('button', { name: new RegExp(`^${sampleCopy.run}: `) })).toHaveLength(SAMPLES.length);
+  });
+
+  it('runs a sample through the normal upload and create, with the sample bytes and its fixed selection', async () => {
+    const local = await setup();
+    const b = backend(local);
+    renderCheck(withSamples(b), { transport: b.transport });
+    const s = SAMPLES.find((x) => x.id === 'sample-past-order')!;
+    await userEvent.click(screen.getByRole('button', { name: `${sampleCopy.run}: ${sampleCopy.items['sample-past-order'].title}` }));
+    const id = (await screen.findByTestId('result-route')).textContent!;
+    const posts = b.seen.filter((x) => x.method === 'POST');
+    expect(posts.map((p) => p.path)).toEqual(['/v1/uploads', '/v1/verifications']);
+    expect(posts[0]!.body.original.sha256).toBe(s.sha256);
+    expect(posts[1]!.body.query).toEqual(s.query);
+    const v = await local.call('GET', `/v1/verifications/${id}`);
+    expect(v.body.query).toEqual(s.query);
+    expect(v.body.document.sha256).toBe(s.sha256);
+  });
+
+  it('refuses to upload anything when the fetched file is not exactly the sample', async () => {
+    const local = await setup();
+    const b = backend(local);
+    renderCheck(withSamples(b, () => new Response(PNG as Uint8Array<ArrayBuffer>, { status: 200 })), { transport: b.transport });
+    await userEvent.click(screen.getAllByRole('button', { name: new RegExp(`^${sampleCopy.run}: `) })[0]!);
+    expect((await screen.findByRole('alert')).textContent).toContain(sampleCopy.loadFailed);
+    expect(b.seen).toHaveLength(0);
+    expect(screen.queryByTestId('result-route')).toBeNull();
+  });
+
+  it('a sample that cannot be fetched says so, and a backend error is shown with its own message', async () => {
+    const local = await setup();
+    const b = backend(local);
+    renderCheck(withSamples(b, () => new Response('nope', { status: 404 })), { transport: b.transport });
+    await userEvent.click(screen.getAllByRole('button', { name: new RegExp(`^${sampleCopy.run}: `) })[0]!);
+    expect((await screen.findByRole('alert')).textContent).toContain(sampleCopy.loadFailed);
+    cleanup();
+    const paused: FetchLike = async (input, init) => {
+      const path = new URL(input, 'http://127.0.0.1').pathname;
+      if (path.startsWith('/samples/')) return new Response(new Uint8Array(readFileSync(join(ROOT, 'apps/web/public', path))), { status: 200 });
+      return new Response(JSON.stringify({ error: { code: 'SERVICE_PAUSED', message: 'x', requestId: 'r' } }), { status: 503 });
+    };
+    renderCheck(paused, { transport: b.transport });
+    await userEvent.click(screen.getAllByRole('button', { name: new RegExp(`^${sampleCopy.run}: `) })[0]!);
+    expect((await screen.findByRole('alert')).textContent).toContain(en.error.SERVICE_PAUSED);
+    expect(screen.queryByTestId('result-route')).toBeNull();
   });
 });

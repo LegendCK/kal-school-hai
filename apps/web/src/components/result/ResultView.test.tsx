@@ -17,6 +17,10 @@ import { ResultPage } from '../../pages/ResultPage.js';
 import { fieldValueLabel, formatDate, timeLabel, timingLabel } from '../../lib/format.js';
 import { FORBIDDEN } from '../../../../../tests/lint/forbidden.js';
 import { ORDER_LINES, setup } from '../../../../../tests/m4/helpers.js';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { SAMPLES } from '../../samples/samples.js';
+import { ROOT } from '../../../../../tests/helpers.js';
 
 afterEach(cleanup);
 
@@ -143,6 +147,7 @@ describe('result view: verdicts from the real engine', () => {
     expect(section(en.result.readTitle).textContent).toContain(en.result.readNoteMatch);
     expect(screen.queryByRole('region', { name: en.result.compareTitle })).toBeNull();
     standingChecks();
+    expect(screen.queryByTestId('sample-ribbon')).toBeNull(); // a real upload is never labelled a sample
     // Polling stopped at the terminal status; the full resource and the orders were each fetched once.
     const statusCalls = calls.filter((c) => c.endsWith('/status')).length;
     await new Promise((r) => setTimeout(r, 120));
@@ -323,5 +328,30 @@ describe('result view: missing, malformed and unavailable data', () => {
     await banner();
     await userEvent.click(screen.getByRole('link', { name: en.result.newCheck }));
     expect(screen.getByTestId('check-route')).toBeTruthy();
+  });
+});
+
+describe('result view: samples', () => {
+  it('a check of a sample file carries the persistent "Sample" ribbon above the verdict', async () => {
+    const local = await setup();
+    const s = SAMPLES.find((x) => x.id === 'sample-match')!;
+    local.scripted.state.lines = ORDER_LINES();
+    const v = (await local.verifyNow({ file: new Uint8Array(readFileSync(join(ROOT, 'apps/web/public', s.file))), query: { ...s.query } })) as Body;
+    renderResult(local, v.verificationId);
+    await banner();
+    const ribbon = screen.getByTestId('sample-ribbon');
+    expect(ribbon.getAttribute('data-sample')).toBe('sample-match');
+    expect(ribbon.textContent).toBe(en.sample.ribbon);
+    expect(ribbon.compareDocumentPosition(screen.getByTestId('verdict-banner')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await ordersLoaded();
+  });
+
+  it('a document summary without a hash is never treated as a sample', async () => {
+    const local = await setup();
+    const v = await check(local);
+    renderResult(local, v.verificationId, { verification: (b) => ({ ...b, document: { ...b.document, sha256: SAMPLES[0]!.sha256.toUpperCase() } }) });
+    await banner();
+    expect(screen.queryByTestId('sample-ribbon')).toBeNull();
+    await ordersLoaded();
   });
 });

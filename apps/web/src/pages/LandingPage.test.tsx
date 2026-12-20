@@ -21,6 +21,14 @@ describe('landing page (J-1)', () => {
     expect(cta.getAttribute('href')).toBe('/check');
   });
 
+  it('offers "Try a sample" as a secondary link to the samples on the check page', async () => {
+    renderApp('/');
+    const link = within(screen.getByRole('main')).getByRole('link', { name: en.landing.trySample });
+    expect(link.getAttribute('href')).toBe('/check#try-sample');
+    await userEvent.click(link);
+    expect(await screen.findByRole('region', { name: 'Try a sample' })).toBeTruthy();
+  });
+
   it('explains the three steps in order', () => {
     renderApp('/');
     const steps = within(section(en.landing.howTitle)).getAllByRole('listitem');

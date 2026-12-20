@@ -13,6 +13,7 @@ import { ordersApi } from '../../api/orders.js';
 import type { OrderPublic, Verification } from '../../api/schemas.js';
 import { classLabel, fieldLabel, fieldValueLabel, formatDate, formatInstant, schoolTypeLabel } from '../../lib/format.js';
 import { VERDICT_STYLES, verdictCopyKeys, type VerdictIcon } from '../../lib/verdict.js';
+import { sampleBySha } from '../../samples/samples.js';
 import { OrderCard } from './OrderCard.js';
 import { ReadSummary } from './ReadSummary.js';
 
@@ -152,8 +153,15 @@ export function ResultView({ verification, result }: { verification: Verificatio
   const warnings = [...new Set([...result.warnings, SCHOOL_NOTICE])];
   const snapshot = formatInstant(result.indexSnapshot.indexedAt, true);
   const notStated = result.notStatedInUpload.map((f) => fieldLabel(t, f)).filter((l): l is string => l !== null);
+  // A sample is recognised only by the exact bytes that were checked (FRONTEND 12 "Samples": persistent ribbon).
+  const sample = sampleBySha(verification.document?.sha256);
   return (
     <div className="space-y-6" data-testid="result-view">
+      {sample ? (
+        <p role="note" data-testid="sample-ribbon" data-sample={sample.id} className="sticky top-0 z-10 rounded-lg border-2 border-dashed border-[#44337A] bg-[#F1ECFB] p-3 font-semibold text-[#44337A]">
+          {t('sample.ribbon')}
+        </p>
+      ) : null}
       <VerdictBanner result={result} />
 
       <Section id="why-title" title={t('result.whyTitle')}>

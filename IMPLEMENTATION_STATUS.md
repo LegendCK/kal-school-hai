@@ -144,6 +144,39 @@ Scope (ROADMAP §3 M5 row, §3.1 step 5): Vite app, routes, upload page with in-
   - Every verdict test checks the standing statements, the forbidden wording and that there is no share action.
   - `ResultPage.test.tsx` now asserts the real result view on completion.
 - **Run (Node v26.15.1):** typecheck 0 errors; `npx vitest run` 46 files, 861 passed, 20 todo, 0 failed; `check:web-bundle` 146.55 kB (Vite 147.94 kB); result page chunk 9.67 kB gzip.
+
+### Slice 7: saved orders and "Try a sample" (20 Dec 2026)
+
+- **Scope check:**
+  - "Saved orders" in the spec (FRONTEND 2, 4.4; ROADMAP M5 "orders list") means the official orders in the index, not a parent's past checks.
+  - "Recent checks" (the last 5 verification ids in `localStorage`) appears only as an optional convenience in FRONTEND 6, so it is not built.
+  - The order detail page and the relation timeline graphic are M6 (ROADMAP M6, TESTING J-10).
+- **Saved orders `/orders`:**
+  - real data from `GET /v1/districts/UP-LKO/orders`, newest first;
+  - "Past order (ended 10 Jan 2023)" for Fixture B; relations named with their basis; synthetic orders labelled; leads in a separate collapsed list with "Not used for verification";
+  - freshness: the same `freshness()` rules as the header badge, with a stale caution; "Saved copies can be out of date" is always shown;
+  - states: loading, empty, malformed response (an error, never a partial list), network error with retry.
+- **"Try a sample":**
+  - Gap found: FRONTEND and TESTING 4 assume a `fixture` OCR provider for samples, but the dev server has none, and no sample files or recordings existed.
+  - The smallest correct fix needed no backend change. Four synthetic images of the reconstructed fixture text, visibly marked "SAMPLE: not a real circular", were drawn with the locally installed Chrome (`scripts/m5/make-sample-images.py`; the output is reproducible, with byte-identical files on re-run).
+  - Each runs through the real pipeline, including real Tesseract.js:
+    - `sample-match` (Fixture A) gives `MATCH` with the open-ended and assumed-start warnings (J-4);
+    - `sample-conflict` (start time 10:00) gives `CONFLICT` (J-5);
+    - `sample-altered-date` (dated 15.12.2026) gives `UNVERIFIED` with a look-alike (J-7);
+    - `sample-past-order` (Fixture B, checked for 2023-01-11) gives `UNVERIFIED` / `UNVERIFIED_ORDER_NOT_IN_FORCE_FOR_DATE` (J-7).
+  - `tests/m5/samples-ocr.test.ts` pins all four.
+  - On the check page, "Try a sample" lists the samples with their fixed selection and no expected outcome. A run fetches the same-origin file, refuses to upload unless its SHA-256 matches, then uses the normal ticket, upload and create calls.
+  - Results of a sample file carry a persistent "Sample" ribbon, recognised only by the exact hash. The landing page links to the samples.
+- **OCR finding (not acted on):** the English Fixture B image (`tests/m3/assets/fixture-b.en.png`, and an English sample) is read almost perfectly, but "Classes I to VIII" comes out as "Classes | to VIII", which gives `REVIEW_REQUIRED` (`REVIEW_MISSING_INSTRUCTION`). With the exact text the engine gives the expected verdicts. The past-order sample therefore uses the Hindi reconstruction (digits). Roman-numeral class ranges are an OCR calibration item for M3-7 follow-up. No engine or OCR change was made.
+- **Bundle:** initial JS 146.67 kB gzip by `check:web-bundle` (Vite 148.07 kB). The sample and orders copy loads with the check, result and orders chunks. The check page chunk is 19.59 kB, orders 1.44 kB, result 2.96 kB.
+- **Tests (new):**
+  - `pages/OrdersPage.test.tsx` (7);
+  - `pages/CheckPage.test.tsx` "try a sample" (4: listing without outcomes, a full run with exact bytes and query against the local backend, wrong bytes means nothing is uploaded, fetch failure and paused service);
+  - `ResultView.test.tsx` sample ribbon (2), plus "no ribbon on a real upload";
+  - `LandingPage.test.tsx` sample link (1);
+  - `tests/m5/samples.test.ts` (6: files, hashes, copy, queries);
+  - `tests/m5/samples-ocr.test.ts` (4, real Tesseract).
+- **Run (Node v26.15.1):** typecheck 0 errors; `npx vitest run` 49 files, 887 passed, 20 todo, 0 failed; `check:web-bundle` passed.
 ---
 
 ## M4: local backend (branch `m4-backend`, from M3 closeout `8b34843`; accepted and merged into `main`)
