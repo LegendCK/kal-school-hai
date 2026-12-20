@@ -83,7 +83,7 @@ Globals:
         TABLE_ORDERS: !Ref OrdersTable
         TABLE_VERIFICATIONS: !Ref VerificationsTable
         TABLE_OPS: !Ref OpsTable
-        BUCKET_DATA: !Ref DataBucket
+        BUCKET_DATA: !Sub 'ksh-${Stage}-data-${AWS::AccountId}-${AWS::Region}' # by name, not !Ref: avoids the DataBucket (CORS) <-> Distribution cycle
         BUCKET_CORPUS: !Ref CorpusBucket
         PROCESS_FUNCTION_NAME: !Sub 'ksh-${Stage}-process'
         IP_HASH_SECRET_PARAM: !Sub '/ksh/${Stage}/ip-hash-secret'
@@ -144,6 +144,8 @@ Resources:
           - { Id: expire-uploads, Status: Enabled, Prefix: uploads/, ExpirationInDays: 1 }
           - { Id: expire-ocr, Status: Enabled, Prefix: ocr/, ExpirationInDays: 7 }
           - { Id: abort-multipart, Status: Enabled, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 } }
+      # CORS names the distribution, so nothing the distribution depends on (HttpApi -> functions -> their roles) may
+      # reference DataBucket: the functions use the bucket's deterministic name and ARN instead (same values).
       CorsConfiguration:
         CorsRules:
           - AllowedMethods: [POST]
@@ -321,20 +323,20 @@ Resources:
             - Sid: UploadsSignReadDelete
               Effect: Allow
               Action: [s3:PutObject, s3:GetObject, s3:DeleteObject]
-              Resource: !Sub '${DataBucket.Arn}/uploads/*'
+              Resource: !Sub 'arn:${AWS::Partition}:s3:::ksh-${Stage}-data-${AWS::AccountId}-${AWS::Region}/uploads/*'
             - Sid: OcrReadDelete
               Effect: Allow
               Action: [s3:GetObject, s3:DeleteObject]
-              Resource: !Sub '${DataBucket.Arn}/ocr/*'
+              Resource: !Sub 'arn:${AWS::Partition}:s3:::ksh-${Stage}-data-${AWS::AccountId}-${AWS::Region}/ocr/*'
             - Sid: ReadinessProbe
               Effect: Allow
               Action: s3:GetObject
-              Resource: !Sub '${DataBucket.Arn}/ready/*'
+              Resource: !Sub 'arn:${AWS::Partition}:s3:::ksh-${Stage}-data-${AWS::AccountId}-${AWS::Region}/ready/*'
             # Without ListBucket, S3 answers 403 instead of 404 for a missing key, and deletePrefix lists keys.
             - Sid: DataList
               Effect: Allow
               Action: s3:ListBucket
-              Resource: !GetAtt DataBucket.Arn
+              Resource: !Sub 'arn:${AWS::Partition}:s3:::ksh-${Stage}-data-${AWS::AccountId}-${AWS::Region}'
             - Sid: SavedCopyLinks
               Effect: Allow
               Action: s3:GetObject
@@ -451,15 +453,15 @@ Resources:
             - Sid: UploadsRead
               Effect: Allow
               Action: s3:GetObject
-              Resource: !Sub '${DataBucket.Arn}/uploads/*'
+              Resource: !Sub 'arn:${AWS::Partition}:s3:::ksh-${Stage}-data-${AWS::AccountId}-${AWS::Region}/uploads/*'
             - Sid: OcrReadWrite
               Effect: Allow
               Action: [s3:GetObject, s3:PutObject]
-              Resource: !Sub '${DataBucket.Arn}/ocr/*'
+              Resource: !Sub 'arn:${AWS::Partition}:s3:::ksh-${Stage}-data-${AWS::AccountId}-${AWS::Region}/ocr/*'
             - Sid: DataList
               Effect: Allow
               Action: s3:ListBucket
-              Resource: !GetAtt DataBucket.Arn
+              Resource: !Sub 'arn:${AWS::Partition}:s3:::ksh-${Stage}-data-${AWS::AccountId}-${AWS::Region}'
             # A retryable storage failure re-queues the job (worker retry, at most maxAttempts).
             - Sid: RequeueSelf
               Effect: Allow

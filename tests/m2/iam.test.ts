@@ -67,6 +67,7 @@ const grants = (fn: string, params?: Params) =>
 const ACCT = 'arn:${AWS::Partition}';
 const SECRET = `${ACCT}:ssm:\${AWS::Region}:\${AWS::AccountId}:parameter/ksh/\${Stage}/ip-hash-secret`;
 const FLAGS = `${ACCT}:ssm:\${AWS::Region}:\${AWS::AccountId}:parameter/ksh/\${Stage}/flags`;
+const DATA = `${ACCT}:s3:::ksh-\${Stage}-data-\${AWS::AccountId}-\${AWS::Region}`;
 const WORKER = `${ACCT}:lambda:\${AWS::Region}:\${AWS::AccountId}:function:ksh-\${Stage}-process`;
 
 const EXPECTED: Record<string, string[]> = {
@@ -81,13 +82,13 @@ const EXPECTED: Record<string, string[]> = {
     'dynamodb:DeleteItem VerificationsTable.Arn',
     'dynamodb:GetItem OpsTable.Arn',
     'dynamodb:UpdateItem OpsTable.Arn',
-    's3:PutObject ${DataBucket.Arn}/uploads/*',
-    's3:GetObject ${DataBucket.Arn}/uploads/*',
-    's3:DeleteObject ${DataBucket.Arn}/uploads/*',
-    's3:GetObject ${DataBucket.Arn}/ocr/*',
-    's3:DeleteObject ${DataBucket.Arn}/ocr/*',
-    's3:GetObject ${DataBucket.Arn}/ready/*',
-    's3:ListBucket DataBucket.Arn',
+    `s3:PutObject ${DATA}/uploads/*`,
+    `s3:GetObject ${DATA}/uploads/*`,
+    `s3:DeleteObject ${DATA}/uploads/*`,
+    `s3:GetObject ${DATA}/ocr/*`,
+    `s3:DeleteObject ${DATA}/ocr/*`,
+    `s3:GetObject ${DATA}/ready/*`,
+    `s3:ListBucket ${DATA}`,
     's3:GetObject ${CorpusBucket.Arn}/orders/*',
     `lambda:InvokeFunction ${WORKER}`,
     `ssm:GetParameter ${FLAGS}`,
@@ -102,10 +103,10 @@ const EXPECTED: Record<string, string[]> = {
     'dynamodb:GetItem VerificationsTable.Arn',
     'dynamodb:UpdateItem VerificationsTable.Arn',
     'dynamodb:GetItem OpsTable.Arn',
-    's3:GetObject ${DataBucket.Arn}/uploads/*',
-    's3:GetObject ${DataBucket.Arn}/ocr/*',
-    's3:PutObject ${DataBucket.Arn}/ocr/*',
-    's3:ListBucket DataBucket.Arn',
+    `s3:GetObject ${DATA}/uploads/*`,
+    `s3:GetObject ${DATA}/ocr/*`,
+    `s3:PutObject ${DATA}/ocr/*`,
+    `s3:ListBucket ${DATA}`,
     `lambda:InvokeFunction ${WORKER}`,
     `ssm:GetParameter ${SECRET}`,
   ].sort(),
@@ -242,7 +243,7 @@ describe('CS-04 grants cover what the code uses, and the publisher policy is una
     }
     // Presigned POST and presigned GET are signed with the function's role: s3:PutObject on uploads/* and
     // s3:GetObject on corpus orders/* (both in the Public grants above).
-    expect(grants('PublicApiFunction')).toEqual(expect.arrayContaining(['s3:PutObject ${DataBucket.Arn}/uploads/*', 's3:GetObject ${CorpusBucket.Arn}/orders/*']));
+    expect(grants('PublicApiFunction')).toEqual(expect.arrayContaining([`s3:PutObject ${DATA}/uploads/*`, 's3:GetObject ${CorpusBucket.Arn}/orders/*']));
   });
 
   it('CorpusPublisherPolicy covers every call corpus:publish makes, and nothing on the runtime data', () => {

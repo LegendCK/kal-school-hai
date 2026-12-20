@@ -10,6 +10,26 @@ Evidence tiers (start prompt rule 5): **(1)** external documentation · **(2)** 
 
 **Owner direction (20 Dec 2026):** the target is **AWS local development only**. M2-local is built and validated with SAM CLI, Docker and local event fixtures, with no AWS credentials. **M2-live and every deployment-dependent check (AWS-01..AWS-12, PRE-08, P-10 on dev) are DEFERRED, not passed.** Deployment scripts may be written and tested with mocks but are never run. Deployment needs separate, explicit owner approval.
 
+### M2-live preflight (20 Dec 2026): stopped before any change set
+
+The owner authorised M2-live in principle, with a review checkpoint before any provisioning. Phase A ran **read-only** AWS calls with the single configured profile, `default`: an `aws login` session in `ap-south-1`, account 0339****6293, role `AccountFullAccessRole`. Nothing was created or changed: no artifacts were uploaded, no change set was made, and no quota request was filed. **M2-live remains DEFERRED, NOT PASSED**; it is not yet IN PROGRESS.
+
+**What was found:**
+- **Plan:** `FREE`, ACTIVE; remaining credits 100.00 USD, expiring 2027-06-19.
+- **The account is empty:** no Lambda functions, stacks, buckets, tables, HTTP APIs, CloudFront distributions, alarms, dashboards, SNS topics, `/ksh` parameters or budgets, and no free-tier usage. Nothing else draws on the credits.
+- **Services:** every service in the template is on the FREE-plan list (AWS docs, "supported services, sign up new"). Lambda@Edge is not supported and is not used.
+- **BLOCKER: Lambda concurrency quota.**
+  - `ConcurrentExecutions` is 10 (unreserved 10); the AWS default is 1000, and the quota is adjustable (Service Quotas `L-B99A9384`).
+  - Required: 100 + 7 reserved (R = 0) = **107**. The template's reservations cannot be created.
+  - Needs an owner decision.
+- **Fixed locally: CloudFormation dependency cycle.**
+  - The cycle was `Distribution -> HttpApi -> PublicApiFunction -> DataBucket (CORS origin) -> Distribution`. It was found by transforming the template offline with `samtranslator` (placeholder code URIs, no AWS call). `cfn-lint` did not report it; CloudFormation would have rejected the change set.
+  - **Fix:** the functions' `BUCKET_DATA` and their data-bucket IAM resources use the bucket's deterministic name and ARN (`ksh-<s>-data-<acct>-<region>`) instead of `!Ref`/`!GetAtt DataBucket`. Same values, same grants, CORS still only from the distribution.
+  - New tests in `tests/m2/template.test.ts`: the resource graph, including SAM's Globals and API-to-function edges, is acyclic; the mutation back to `!Ref` fails that test. The template also never sets `AWS_SAM_LOCAL` or `KSH_ALLOW_LIVE_AWS`.
+- **Guard:** deployed functions have `AWS_EXECUTION_ENV` and `ADAPTERS=aws`, and no `AWS_SAM_LOCAL`, so the guard allows them. Inside SAM's emulator the guard still refuses. The guard is unchanged.
+- **arm64 package:** the functions are architecture-neutral JS bundles, and the layer is JS + WASM. The inert win32 `canvas` binary is unchanged. Tesseract on real arm64 stays BLOCKED until a deployed request runs it.
+- **Validation after the fix:** typecheck 0 errors; vitest 60 files, 1043 passed, 20 todo; `sam validate --lint` valid; `cfn-lint --regions ap-south-1` exit 0.
+
 ### M2-local acceptance (20 Dec 2026)
 
 **Owner decision (20 Dec 2026):** M2-local is accepted. **M2-live and every deployment-dependent test remain DEFERRED, NOT PASSED:** AWS-01 to AWS-12 against a deployment, AWS-12 live, PRE-08, P-10 on `dev`, Tesseract on real arm64, and the per-route throttling check. None of them is counted as passed.
