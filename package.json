@@ -27,7 +27,8 @@
     "aws:start": "bash scripts/sam-aws-data/start.sh",
     "aws:stop": "bash scripts/sam-aws-data/stop.sh",
     "aws:status": "bash scripts/sam-aws-data/status.sh",
-    "aws:check": "bash scripts/sam-aws-data/check.sh"
+    "aws:check": "bash scripts/sam-aws-data/check.sh",
+    "aws:reset": "bash scripts/sam-aws-data/reset.sh"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
